@@ -126,7 +126,7 @@ class SyncTranscriptionUnavailableError(DeapiError):
     Raised by ``transcription.transcribe_sync()`` and ``transcribe_sync_price()`` for a 404, or for a
     422 that rejects ``model``. Every instance is also a ``NotFoundError`` (404) or a
     ``ValidationError`` (422, with ``errors["model"]``), so handlers for those keep working.
-    Use ``transcription.create()`` (asynchronous jobs) instead.
+    Use the regular transcription, ``transcription.create()``, instead.
     """
 
 

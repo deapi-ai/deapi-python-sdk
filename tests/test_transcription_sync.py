@@ -166,17 +166,49 @@ class TestTranscribeSyncErrors:
         assert info.value.body == body
 
     @respx.mock
-    def test_too_long_clip_is_plain_validation_error(self, client: DeapiClient) -> None:
+    def test_too_long_clip_is_validation_error_pointing_to_create(self, client: DeapiClient) -> None:
         message = "The audio is 66.0 s long; synchronous transcription takes up to 60 s."
-        respx.post(SYNC_URL).mock(return_value=httpx.Response(
-            422, json={"message": message, "errors": {"source_file": [message]}},
-        ))
+        body = {"message": message, "errors": {"source_file": [message]}}
+        respx.post(SYNC_URL).mock(return_value=httpx.Response(422, json=body))
 
         with pytest.raises(ValidationError) as info:
             client.transcription.transcribe_sync(source_file=b"a")
 
-        assert not isinstance(info.value, SyncTranscriptionUnavailableError)
+        assert type(info.value) is ValidationError
+        assert info.value.message.startswith(message)
+        assert "up to 60 s and 16 MiB" in info.value.message
+        assert "client.transcription.create()" in info.value.message
+        # The API's own data is untouched.
         assert info.value.errors["source_file"] == [message]
+        assert info.value.body == body
+        assert info.value.status_code == 422
+        assert isinstance(info.value.__cause__, ValidationError)
+
+    @respx.mock
+    def test_other_422_is_unchanged(self, client: DeapiClient) -> None:
+        body = {"message": "The ts level field is invalid.", "errors": {"ts_level": ["invalid"]}}
+        respx.post(SYNC_URL).mock(return_value=httpx.Response(422, json=body))
+
+        with pytest.raises(ValidationError) as info:
+            client.transcription.transcribe_sync(source_file=b"a", ts_level="char")
+
+        assert info.value.message == "The ts level field is invalid."
+        assert info.value.__cause__ is None
+
+    @respx.mock
+    def test_file_over_16_mib_is_refused_before_upload(self, client: DeapiClient) -> None:
+        route = respx.post(SYNC_URL).mock(return_value=httpx.Response(200, json=PLAIN_RESPONSE))
+
+        with pytest.raises(ValueError, match=r"16777217 bytes, over 16 MiB.*up to 60 s and 16 MiB.*create\(\)"):
+            client.transcription.transcribe_sync(source_file=b"\0" * (16 * 1024 * 1024 + 1))
+
+        assert not route.called
+
+    @respx.mock
+    def test_file_of_exactly_16_mib_is_sent(self, client: DeapiClient) -> None:
+        route = respx.post(SYNC_URL).mock(return_value=httpx.Response(200, json=PLAIN_RESPONSE))
+        client.transcription.transcribe_sync(source_file=b"\0" * (16 * 1024 * 1024))
+        assert route.call_count == 1
 
     @respx.mock
     def test_balance_stays_insufficient_balance(self, client: DeapiClient) -> None:
@@ -231,6 +263,19 @@ class TestTranscribeSyncPrice:
             client.transcription.transcribe_sync_price()
 
     @respx.mock
+    def test_price_over_60_seconds_is_refused_locally(self, client: DeapiClient) -> None:
+        route = respx.post(SYNC_PRICE_URL).mock(return_value=httpx.Response(200, json={"data": {"price": 0.1}}))
+
+        with pytest.raises(ValueError, match=r"60\.5.*create\(\)"):
+            client.transcription.transcribe_sync_price(duration_seconds=60.5)
+        with pytest.raises(ValueError, match="16 MiB"):
+            client.transcription.transcribe_sync_price(source_file=b"\0" * (16 * 1024 * 1024 + 1))
+        assert not route.called
+
+        client.transcription.transcribe_sync_price(duration_seconds=60)
+        assert route.call_count == 1
+
+    @respx.mock
     def test_price_404_is_unavailable(self, client: DeapiClient) -> None:
         respx.post(SYNC_PRICE_URL).mock(return_value=httpx.Response(404))
         with pytest.raises(SyncTranscriptionUnavailableError):
@@ -262,3 +307,16 @@ class TestAsyncTranscribeSync:
         with pytest.raises(SyncTranscriptionUnavailableError) as info:
             await async_client.transcription.transcribe_sync(source_file=b"a")
         assert isinstance(info.value, ValidationError)
+
+    @respx.mock
+    async def test_async_too_long_points_to_create(self, async_client: AsyncDeapiClient) -> None:
+        message = "The audio is 66.0 s long; synchronous transcription takes up to 60 s."
+        respx.post(SYNC_URL).mock(return_value=httpx.Response(
+            422, json={"message": message, "errors": {"source_file": [message]}},
+        ))
+        with pytest.raises(ValidationError, match=r"create\(\)"):
+            await async_client.transcription.transcribe_sync(source_file=b"a")
+
+    async def test_async_file_over_16_mib_is_refused(self, async_client: AsyncDeapiClient) -> None:
+        with pytest.raises(ValueError, match="16 MiB"):
+            await async_client.transcription.transcribe_sync(source_file=b"\0" * (16 * 1024 * 1024 + 1))

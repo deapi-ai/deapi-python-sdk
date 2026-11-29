@@ -14,7 +14,7 @@ Generate images, videos, audio, transcriptions, embeddings, and more — all thr
 - **Video generation** — text-to-video, image-to-video (keyframes or reference images/videos/audio), audio-to-video, upscale
 - **Video description** — timestamped events and scenes of a video
 - **Audio** — text-to-speech (with voice cloning), text-to-music (with a style reference)
-- **Transcription** — URLs and file uploads, plain-text or structured JSON transcripts; synchronous transcription of short clips (no job to poll)
+- **Transcription** — URLs and file uploads, plain-text or structured JSON transcripts; fast transcription of short audio (up to 60 s, no job to poll)
 - **Embeddings, OCR, prompt enhancement**
 - **Account and keys** — balance, usage, payments, API-key management (ADMIN keys)
 - **Sync + Async** — both `DeapiClient` and `AsyncDeapiClient`
@@ -256,11 +256,12 @@ timestamps inline. `client.transcription.get_transcript(result)` (or
 `deapi_sdk.parse_transcript(raw)`) handles both and returns a `Transcript` whose `format` is `"json"` or
 `"text"` (`segments` is empty for text). Result URLs are downloaded without your API key.
 
-#### Synchronous transcription (short clips)
+#### Fast transcription of short audio (up to 60 s)
 
-For audio up to 60 seconds and 16 MiB, `transcribe_sync()` returns the transcript in the same call:
-no job, no polling, no webhook. Use it when you need the text right away (voice notes, commands)
-and `create()` for longer audio. The language is detected and returned.
+`transcribe_sync()` takes **short audio only: up to 60 seconds and 16 MiB per file**, and returns the
+transcript in the same call (no job, no polling, no webhook). Use it for voice notes, commands and
+short clips; for anything longer use the regular transcription, `create()`. The language is
+detected and returned.
 
 ```python
 from pathlib import Path
@@ -279,7 +280,9 @@ quote = client.transcription.transcribe_sync_price(duration_seconds=30)   # or s
 
 Synchronous transcription is in limited availability; accounts without access get a 404 or a 422
 on `model`. Both are raised as `SyncTranscriptionUnavailableError` (also a `NotFoundError` /
-`ValidationError`). A clip longer than 60 seconds is a `ValidationError` on `source_file`.
+`ValidationError`). A file over 16 MiB (or a quote for over 60 s) raises `ValueError` before anything
+is sent; a clip longer than 60 seconds is a `ValidationError` on `source_file`. Both messages point
+to `create()`.
 
 ### Embeddings and OCR
 
@@ -621,7 +624,7 @@ The [`examples/`](https://github.com/deapi-ai/deapi-python-sdk/tree/main/example
 | [`basic_image.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/basic_image.py) | Image generation, transformation, upscale |
 | [`async_batch.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/async_batch.py) | Concurrent async job submission |
 | [`transcription.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/transcription.py) | Transcription jobs, transcript parsing, price quotes |
-| [`transcription_sync.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/transcription_sync.py) | Synchronous transcription of a short clip (no job) |
+| [`transcription_sync.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/transcription_sync.py) | Fast transcription of short audio, up to 60 s (no job) |
 | [`tts_and_audio.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/tts_and_audio.py) | Text-to-speech and music generation |
 | [`video_generation.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/video_generation.py) | Text-to-video and image-to-video |
 | [`realtime_status.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/realtime_status.py) | Live job progress over WebSocket |

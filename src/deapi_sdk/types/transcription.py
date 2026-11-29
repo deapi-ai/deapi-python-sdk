@@ -18,7 +18,9 @@ class TranscribeParams(BaseModel):
 
 
 class SyncTranscriptionResult(BaseModel):
-    """Result of ``transcription.transcribe_sync()``: the transcript itself, no job to poll.
+    """Result of ``transcription.transcribe_sync()`` (fast transcription of audio up to 60 s).
+
+    The transcript itself; there is no job to poll.
 
     ``duration`` is the audio length in seconds (the billing unit) and ``price`` the amount
     charged in USD. ``ts_level`` and ``segments`` are set only when timestamps were requested;
