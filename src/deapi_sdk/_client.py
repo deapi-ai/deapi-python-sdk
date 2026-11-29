@@ -294,9 +294,13 @@ class SyncHTTPClient(BaseClient):
         json: dict[str, Any] | None = None,
         params: dict[str, Any] | None = None,
         timeout: float | None = None,
+        retry: bool = True,
     ) -> httpx.Response:
-        """Like ``request()``, but return the read ``httpx.Response`` (to look at headers)."""
-        return self._send(method, url, json=json, params=params, timeout=timeout)
+        """Like ``request()``, but return the read ``httpx.Response`` (to look at headers).
+
+        ``retry=False`` sends the request exactly once, whatever the error.
+        """
+        return self._send(method, url, json=json, params=params, timeout=timeout, retry=retry)
 
     def open_stream(
         self,
@@ -305,12 +309,14 @@ class SyncHTTPClient(BaseClient):
         *,
         json: dict[str, Any] | None = None,
         timeout: float | None = None,
+        retry: bool = True,
     ) -> httpx.Response:
         """Send a request and return the response with its body still unread; the caller closes it.
 
-        Error statuses are raised (with the same retry policy as ``request()``) before returning.
+        Error statuses are raised (with the same retry policy as ``request()``, or none with
+        ``retry=False``) before returning.
         """
-        return self._send(method, url, json=json, timeout=timeout, stream=True)
+        return self._send(method, url, json=json, timeout=timeout, stream=True, retry=retry)
 
     def _send(
         self,
@@ -323,11 +329,13 @@ class SyncHTTPClient(BaseClient):
         params: dict[str, Any] | None = None,
         timeout: float | None = None,
         stream: bool = False,
+        retry: bool = True,
     ) -> httpx.Response:
         last_exc: Exception | None = None
         request_timeout: Any = httpx.USE_CLIENT_DEFAULT if timeout is None else timeout
+        attempts = self._config.max_retries + 1 if retry else 1
 
-        for attempt in range(self._config.max_retries + 1):
+        for attempt in range(attempts):
             try:
                 if stream:
                     request = self._http.build_request(
@@ -354,14 +362,14 @@ class SyncHTTPClient(BaseClient):
                 return response
             except (RateLimitError, ServerError, NetworkError) as exc:
                 last_exc = exc
-                wait = self._should_retry(exc, attempt, method)
+                wait = self._should_retry(exc, attempt, method) if retry else None
                 if wait is not None:
                     time.sleep(wait)
                     continue
                 raise
             except httpx.TransportError as exc:
                 last_exc = self._wrap_transport_error(exc)
-                wait = self._should_retry(last_exc, attempt, method)
+                wait = self._should_retry(last_exc, attempt, method) if retry else None
                 if wait is not None:
                     time.sleep(wait)
                     continue
@@ -444,9 +452,13 @@ class AsyncHTTPClient(BaseClient):
         json: dict[str, Any] | None = None,
         params: dict[str, Any] | None = None,
         timeout: float | None = None,
+        retry: bool = True,
     ) -> httpx.Response:
-        """Like ``request()``, but return the read ``httpx.Response`` (to look at headers)."""
-        return await self._send(method, url, json=json, params=params, timeout=timeout)
+        """Like ``request()``, but return the read ``httpx.Response`` (to look at headers).
+
+        ``retry=False`` sends the request exactly once, whatever the error.
+        """
+        return await self._send(method, url, json=json, params=params, timeout=timeout, retry=retry)
 
     async def open_stream(
         self,
@@ -455,12 +467,14 @@ class AsyncHTTPClient(BaseClient):
         *,
         json: dict[str, Any] | None = None,
         timeout: float | None = None,
+        retry: bool = True,
     ) -> httpx.Response:
         """Send a request and return the response with its body still unread; the caller closes it.
 
-        Error statuses are raised (with the same retry policy as ``request()``) before returning.
+        Error statuses are raised (with the same retry policy as ``request()``, or none with
+        ``retry=False``) before returning.
         """
-        return await self._send(method, url, json=json, timeout=timeout, stream=True)
+        return await self._send(method, url, json=json, timeout=timeout, stream=True, retry=retry)
 
     async def _send(
         self,
@@ -473,11 +487,13 @@ class AsyncHTTPClient(BaseClient):
         params: dict[str, Any] | None = None,
         timeout: float | None = None,
         stream: bool = False,
+        retry: bool = True,
     ) -> httpx.Response:
         last_exc: Exception | None = None
         request_timeout: Any = httpx.USE_CLIENT_DEFAULT if timeout is None else timeout
+        attempts = self._config.max_retries + 1 if retry else 1
 
-        for attempt in range(self._config.max_retries + 1):
+        for attempt in range(attempts):
             try:
                 if stream:
                     request = self._http.build_request(
@@ -504,14 +520,14 @@ class AsyncHTTPClient(BaseClient):
                 return response
             except (RateLimitError, ServerError, NetworkError) as exc:
                 last_exc = exc
-                wait = self._should_retry(exc, attempt, method)
+                wait = self._should_retry(exc, attempt, method) if retry else None
                 if wait is not None:
                     await asyncio.sleep(wait)
                     continue
                 raise
             except httpx.TransportError as exc:
                 last_exc = self._wrap_transport_error(exc)
-                wait = self._should_retry(last_exc, attempt, method)
+                wait = self._should_retry(last_exc, attempt, method) if retry else None
                 if wait is not None:
                     await asyncio.sleep(wait)
                     continue

@@ -8,11 +8,15 @@ being dropped. deAPI extras: ``usage.cost`` (USD charged), ``reasoning_content``
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal, TypeAlias
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 _ONE_MILLION = 1_000_000
+
+# Values the API accepts for ``reasoning_effort``; "none" and "minimal" turn reasoning off.
+# Not every model takes every value (the API answers 400 with the supported list).
+ReasoningEffort: TypeAlias = Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"]
 
 
 class _Model(BaseModel):

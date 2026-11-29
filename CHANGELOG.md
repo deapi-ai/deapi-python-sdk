@@ -28,6 +28,8 @@ Versions follow [Semantic Versioning](https://semver.org/) (pre-1.0: minor versi
   - `stream=True` returns a `ChatCompletionStream` / `AsyncChatCompletionStream` of
     `ChatCompletionChunk`s; with `stream_options={"include_usage": True}` its `usage` and `cost`
     come from the final chunk.
+  - `reasoning_effort` is typed as `ReasoningEffort` (`"none"` ... `"max"`), other strings allowed.
+  - Chat requests are sent once and never retried automatically (every accepted request is billed).
   - `chat.models()` lists the chat models (`ChatModel`: context length, output limit, supported
     parameters, `pricing` with per-1M-token helpers).
 - `oai_base_url` client option and `DEAPI_OAI_BASE_URL` environment variable.

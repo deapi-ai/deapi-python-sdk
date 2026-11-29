@@ -17,6 +17,7 @@ from deapi_sdk.types.chat import (
     ChatModelTopProvider,
     ChoiceDelta,
     ChoiceDeltaToolCall,
+    ReasoningEffort,
 )
 from deapi_sdk.types.common import (
     Balance,
@@ -83,6 +84,7 @@ __all__ = [
     "PaymentsPage",
     "PriceResult",
     "PromptBoost",
+    "ReasoningEffort",
     "SyncTranscriptionResult",
     "Text2AudioParams",
     "Text2EmbeddingParams",

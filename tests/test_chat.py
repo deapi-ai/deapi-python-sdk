@@ -139,8 +139,8 @@ class TestCompletions:
         completion = chat_client.chat.completions.create(
             model="seed-2.0-mini",
             messages=[{"role": "user", "content": "Hi"}],
-            max_tokens=32,
             reasoning_effort="none",
+            max_tokens=32,
             temperature=None,  # None values are left out
         )
 
@@ -311,21 +311,40 @@ class TestErrors:
         assert info.value.status_code == 402
 
     @respx.mock
-    def test_rate_limit_is_retried(self) -> None:
-        route = respx.post(CHAT_URL).mock(side_effect=[
-            _error(429, "rate_limit_exceeded", "Slow down"),
-            httpx.Response(200, json=COMPLETION),
-        ])
-        with DeapiClient(api_key="k", oai_base_url=OAI, max_retry_after=0.01) as client:
-            completion = client.chat.completions.create(model="m", messages=[{"role": "user", "content": "x"}])
-        assert completion.text == "Hello!"
-        assert route.call_count == 2
+    def test_rate_limit_is_not_retried(self) -> None:
+        # Chat requests are billed per accepted request, so the SDK never resends one.
+        route = respx.post(CHAT_URL).mock(return_value=httpx.Response(
+            429, json={"error": {"message": "Slow down", "type": "rate_limit_exceeded", "param": None, "code": None}},
+            headers={"Retry-After": "1"},
+        ))
+        with DeapiClient(api_key="k", oai_base_url=OAI, max_retries=3) as client:
+            with pytest.raises(RateLimitError) as info:
+                client.chat.completions.create(model="m", messages=[{"role": "user", "content": "x"}])
+            assert info.value.retry_after == 1.0
+            assert route.call_count == 1
+
+            with pytest.raises(RateLimitError):
+                client.chat.completions.create(model="m", messages=[{"role": "user", "content": "x"}], stream=True)
+            assert route.call_count == 2
 
     @respx.mock
-    def test_rate_limit_error(self) -> None:
-        respx.post(CHAT_URL).mock(return_value=_error(429, "rate_limit_exceeded", "Slow down"))
-        with DeapiClient(api_key="k", oai_base_url=OAI, max_retries=0) as client, pytest.raises(RateLimitError):
+    def test_connect_error_is_not_retried(self) -> None:
+        route = respx.post(CHAT_URL).mock(side_effect=httpx.ConnectError("refused"))
+        with DeapiClient(api_key="k", oai_base_url=OAI, max_retries=3) as client, pytest.raises(DeapiError):
             client.chat.completions.create(model="m", messages=[{"role": "user", "content": "x"}])
+        assert route.call_count == 1
+
+    @respx.mock
+    def test_models_get_is_still_retried(self) -> None:
+        route = respx.get(MODELS_URL).mock(side_effect=[
+            httpx.Response(503, json={"error": {"message": "busy", "type": "overloaded_error"}}),
+            httpx.Response(200, json=MODELS),
+        ])
+        with DeapiClient(api_key="k", oai_base_url=OAI) as client, \
+                pytest.MonkeyPatch.context() as mp:
+            mp.setattr("deapi_sdk._client.time.sleep", lambda _s: None)
+            assert len(client.chat.models()) == 2
+        assert route.call_count == 2
 
     @respx.mock
     def test_402(self, chat_client: DeapiClient) -> None:

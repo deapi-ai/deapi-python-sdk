@@ -295,7 +295,7 @@ Requests and responses have the OpenAI Chat Completions shape, plus deAPI's extr
 completion = client.chat.completions.create(
     model="seed-2.0-mini",
     messages=[{"role": "user", "content": "Say hello in five words."}],
-    reasoning_effort="none",          # "none" turns reasoning off; low | medium | high | ... per model
+    reasoning_effort="none",          # none | minimal (off) | low | medium | high | xhigh | max
     max_tokens=32,                    # any other Chat Completions parameter works the same way
 )
 print(completion.text)                # choices[0].message.content
@@ -322,9 +322,11 @@ for m in client.chat.models():
 Tools, `tool_choice`, `response_format` (JSON schema) and the other OpenAI parameters are passed
 through as keyword arguments. Errors raise the usual SDK exceptions (`AuthenticationError`,
 `ValidationError` for a 400, `InsufficientBalanceError` when the account is out of credit,
-`RateLimitError`). Like other job-creating calls, a chat request is not resent after a timeout or a
-5xx. For long non-streamed answers raise `timeout=` (per call) or use `stream=True`. `max_tokens`
-counts reasoning tokens too: with reasoning on, a small cap can end the answer before any text.
+`RateLimitError`). A chat request is sent **once** and never retried automatically, not even after
+a 429: every accepted request is billed, so retrying is up to you. For long non-streamed answers
+raise `timeout=` (per call) or use `stream=True`. Not every model takes every `reasoning_effort`
+value (an unsupported one is a `ValidationError` listing the supported ones). `max_tokens` counts
+reasoning tokens too: with reasoning on, a small cap can end the answer before any text.
 See the [OpenAI compatibility docs](https://docs.deapi.ai/openai-compatibility) for the
 parameters each model supports.
 
@@ -580,6 +582,7 @@ catch it.
 - Job-creating `POST`s (and `PATCH` / `DELETE`) are retried **only** on 429 or when the connection
   was never established. They are never retried after a timeout or a 5xx, so one job is never paid
   for twice. After such an error, check whether the job exists before resubmitting.
+- Chat requests (`client.chat.completions.create()`) are never retried.
 
 ## Webhooks
 

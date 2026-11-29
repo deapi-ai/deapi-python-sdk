@@ -466,11 +466,13 @@ completion = client.chat.completions.create(
     model: str,                                  # e.g. "seed-2.0-mini"; see chat.models()
     messages: Sequence[dict | BaseModel],        # OpenAI-style dicts, or a message returned by the SDK
     stream: bool = False,                        # True -> ChatCompletionStream
+    reasoning_effort: ReasoningEffort | str | None = None,
+                                                 # "none" | "minimal" (off) | "low" | "medium" | "high"
+                                                 # | "xhigh" | "max"; not every model takes every value
     timeout: float | None = None,                # per request; for a stream, the longest gap between chunks
-    **params,                                    # any Chat Completions parameter: max_tokens, temperature,
-                                                 # tools, tool_choice, response_format, stream_options,
-                                                 # reasoning_effort ("none" turns reasoning off;
-                                                 # "low", "medium", "high", ... per model), ...
+    **params,                                    # any other Chat Completions parameter: max_tokens,
+                                                 # temperature, tools, tool_choice, response_format,
+                                                 # stream_options, ...
 ) -> ChatCompletion | ChatCompletionStream
 ```
 
@@ -514,7 +516,8 @@ Errors in the OpenAI shape (`{"error": {"message", "type", "code", "param"}}`) m
 exceptions: 401 `AuthenticationError`, 400 `ValidationError` (`errors = {param: [message]}`),
 402 `PaymentRequiredError`, 404 `NotFoundError`, `insufficient_quota` / `insufficient_balance`
 `InsufficientBalanceError` (not retried), other 429s `RateLimitError`, 5xx `ServerError`. An error event inside a stream
-raises `DeapiError`. A chat request is never resent after a timeout or a 5xx.
+raises `DeapiError`. A chat request is sent once and **never retried** automatically (not even after
+a 429): every accepted request is billed. `chat.models()` is a GET and follows the usual retry policy.
 
 ### `chat.models()`
 
@@ -912,6 +915,7 @@ Up to `max_retries` attempts with exponential backoff (429 waits for `Retry-Afte
 |---------|-----------|
 | `GET` (job status, models, account, keys) | 429, 5xx, network errors |
 | Every other method: job-creating `POST` (price quotes are POSTs too), `PATCH`, `DELETE` | 429, or when the connection was never established |
+| Chat completions (`client.chat.completions.create()`) | never |
 
 Non-idempotent requests are **never** retried after a timeout or a 5xx, because the server may
 already have accepted (and billed) the job. After a `NetworkError` / `ServerError` on submission,

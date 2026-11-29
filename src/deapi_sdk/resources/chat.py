@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from deapi_sdk._client import AsyncHTTPClient, BaseClient, SyncHTTPClient
 from deapi_sdk._streaming import AsyncChatCompletionStream, ChatCompletionStream
-from deapi_sdk.types.chat import ChatCompletion, ChatModel
+from deapi_sdk.types.chat import ChatCompletion, ChatModel, ReasoningEffort
 
 # A message: an OpenAI-style dict ({"role": "user", "content": "..."}) or a message model returned
 # by the SDK (e.g. ``completion.choices[0].message``), which is sent back with all its fields.
@@ -28,11 +28,17 @@ def _message(message: ChatMessageInput) -> dict[str, Any]:
 
 
 def _build_body(
-    model: str, messages: Sequence[ChatMessageInput], stream: bool, params: dict[str, Any],
+    model: str,
+    messages: Sequence[ChatMessageInput],
+    stream: bool,
+    reasoning_effort: str | None,
+    params: dict[str, Any],
 ) -> dict[str, Any]:
     if not messages:
         raise ValueError("'messages' must not be empty.")
     body: dict[str, Any] = {"model": model, "messages": [_message(m) for m in messages]}
+    if reasoning_effort is not None:
+        body["reasoning_effort"] = reasoning_effort
     body.update({k: v for k, v in params.items() if v is not None})
     if stream:
         body["stream"] = True
@@ -80,6 +86,7 @@ class ChatCompletions:
         model: str,
         messages: Sequence[ChatMessageInput],
         stream: Literal[False] = False,
+        reasoning_effort: ReasoningEffort | str | None = None,
         timeout: float | None = None,
         **params: Any,
     ) -> ChatCompletion: ...
@@ -91,6 +98,7 @@ class ChatCompletions:
         model: str,
         messages: Sequence[ChatMessageInput],
         stream: Literal[True],
+        reasoning_effort: ReasoningEffort | str | None = None,
         timeout: float | None = None,
         **params: Any,
     ) -> ChatCompletionStream: ...
@@ -102,6 +110,7 @@ class ChatCompletions:
         model: str,
         messages: Sequence[ChatMessageInput],
         stream: bool,
+        reasoning_effort: ReasoningEffort | str | None = None,
         timeout: float | None = None,
         **params: Any,
     ) -> ChatCompletion | ChatCompletionStream: ...
@@ -112,6 +121,7 @@ class ChatCompletions:
         model: str,
         messages: Sequence[ChatMessageInput],
         stream: bool = False,
+        reasoning_effort: ReasoningEffort | str | None = None,
         timeout: float | None = None,
         **params: Any,
     ) -> ChatCompletion | ChatCompletionStream:
@@ -125,21 +135,24 @@ class ChatCompletions:
             stream: Return a ``ChatCompletionStream`` of chunks instead of a ``ChatCompletion``.
                 Pass ``stream_options={"include_usage": True}`` to get a final chunk with
                 ``usage`` (and ``cost``).
+            reasoning_effort: ``"none"`` | ``"minimal"`` (reasoning off) | ``"low"`` | ``"medium"`` |
+                ``"high"`` | ``"xhigh"`` | ``"max"``. Not every model takes every value; an
+                unsupported one is a ``ValidationError`` (400) listing the supported values.
             timeout: Per-request timeout in seconds (default: the client's). For a stream it is
                 the longest wait between two chunks.
             **params: Any other Chat Completions parameter, sent as is: ``max_tokens``,
                 ``temperature``, ``top_p``, ``stop``, ``tools``, ``tool_choice``,
-                ``parallel_tool_calls``, ``response_format``, ``reasoning_effort`` (``"none"`` turns
-                reasoning off; supported values differ per model), ``stream_options``, ...
+                ``parallel_tool_calls``, ``response_format``, ``stream_options``, ...
                 ``None`` values are left out. ``max_tokens`` counts reasoning tokens too.
 
-        A failed request is not resent after a timeout or a 5xx (it may already be billed).
+        A chat request is sent once and never retried automatically, not even after a 429: the API
+        bills every request it accepts, so retrying is left to you.
         """
-        body = _build_body(model, messages, stream, params)
+        body = _build_body(model, messages, stream, reasoning_effort, params)
         url = self._client._resolve_oai("chat/completions")
         if stream:
-            return ChatCompletionStream(self._client.open_stream("POST", url, json=body, timeout=timeout))
-        return _completion(self._client.request_response("POST", url, json=body, timeout=timeout))
+            return ChatCompletionStream(self._client.open_stream("POST", url, json=body, timeout=timeout, retry=False))
+        return _completion(self._client.request_response("POST", url, json=body, timeout=timeout, retry=False))
 
 
 class AsyncChatCompletions:
@@ -155,6 +168,7 @@ class AsyncChatCompletions:
         model: str,
         messages: Sequence[ChatMessageInput],
         stream: Literal[False] = False,
+        reasoning_effort: ReasoningEffort | str | None = None,
         timeout: float | None = None,
         **params: Any,
     ) -> ChatCompletion: ...
@@ -166,6 +180,7 @@ class AsyncChatCompletions:
         model: str,
         messages: Sequence[ChatMessageInput],
         stream: Literal[True],
+        reasoning_effort: ReasoningEffort | str | None = None,
         timeout: float | None = None,
         **params: Any,
     ) -> AsyncChatCompletionStream: ...
@@ -177,6 +192,7 @@ class AsyncChatCompletions:
         model: str,
         messages: Sequence[ChatMessageInput],
         stream: bool,
+        reasoning_effort: ReasoningEffort | str | None = None,
         timeout: float | None = None,
         **params: Any,
     ) -> ChatCompletion | AsyncChatCompletionStream: ...
@@ -187,15 +203,17 @@ class AsyncChatCompletions:
         model: str,
         messages: Sequence[ChatMessageInput],
         stream: bool = False,
+        reasoning_effort: ReasoningEffort | str | None = None,
         timeout: float | None = None,
         **params: Any,
     ) -> ChatCompletion | AsyncChatCompletionStream:
         """Create a chat completion. See ``ChatCompletions.create``; streams are async iterators."""
-        body = _build_body(model, messages, stream, params)
+        body = _build_body(model, messages, stream, reasoning_effort, params)
         url = self._client._resolve_oai("chat/completions")
         if stream:
-            return AsyncChatCompletionStream(await self._client.open_stream("POST", url, json=body, timeout=timeout))
-        return _completion(await self._client.request_response("POST", url, json=body, timeout=timeout))
+            response = await self._client.open_stream("POST", url, json=body, timeout=timeout, retry=False)
+            return AsyncChatCompletionStream(response)
+        return _completion(await self._client.request_response("POST", url, json=body, timeout=timeout, retry=False))
 
 
 class Chat:

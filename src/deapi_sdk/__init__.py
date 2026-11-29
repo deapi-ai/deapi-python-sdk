@@ -50,6 +50,7 @@ from deapi_sdk.types.chat import (
     ChatCompletionUsage,
     ChatModel,
     ChatModelPricing,
+    ReasoningEffort,
 )
 from deapi_sdk.types.common import (
     Balance,
@@ -391,6 +392,7 @@ __all__ = [
     "ChatCompletionUsage",
     "ChatModel",
     "ChatModelPricing",
+    "ReasoningEffort",
     # Types
     "Balance",
     "InferenceType",
