@@ -33,6 +33,7 @@ from deapi_sdk._exceptions import (
 from deapi_sdk._polling import AsyncJob, AsyncJobs, Job, Jobs
 from deapi_sdk._realtime import AsyncRealtime, Realtime
 from deapi_sdk._realtime._discovery import parse_websocket_config
+from deapi_sdk._streaming import AsyncChatCompletionStream, ChatCompletionStream
 from deapi_sdk._types import InferenceType, JobStatus
 from deapi_sdk._version import __version__
 from deapi_sdk.transcript import (
@@ -41,6 +42,14 @@ from deapi_sdk.transcript import (
     TranscriptWord,
     parse_transcript,
     transcript_output_format,
+)
+from deapi_sdk.types.chat import (
+    ChatCompletion,
+    ChatCompletionChunk,
+    ChatCompletionMessage,
+    ChatCompletionUsage,
+    ChatModel,
+    ChatModelPricing,
 )
 from deapi_sdk.types.common import (
     Balance,
@@ -69,6 +78,7 @@ def _attach_resources_sync(client: DeapiClient) -> None:
         OCR,
         AccountResource,
         Audio,
+        Chat,
         Embeddings,
         Images,
         KeysResource,
@@ -80,6 +90,7 @@ def _attach_resources_sync(client: DeapiClient) -> None:
     client.images = Images(client._http_client)
     client.models = Models(client._http_client)
     client.audio = Audio(client._http_client)
+    client.chat = Chat(client._http_client)
     client.transcription = Transcription(client._http_client)
     client.video = Video(client._http_client)
     client.embeddings = Embeddings(client._http_client)
@@ -94,6 +105,7 @@ def _attach_resources_async(client: AsyncDeapiClient) -> None:
     from deapi_sdk.resources import (
         AsyncAccountResource,
         AsyncAudio,
+        AsyncChat,
         AsyncEmbeddings,
         AsyncImages,
         AsyncKeysResource,
@@ -106,6 +118,7 @@ def _attach_resources_async(client: AsyncDeapiClient) -> None:
     client.images = AsyncImages(client._http_client)
     client.models = AsyncModels(client._http_client)
     client.audio = AsyncAudio(client._http_client)
+    client.chat = AsyncChat(client._http_client)
     client.transcription = AsyncTranscription(client._http_client)
     client.video = AsyncVideo(client._http_client)
     client.embeddings = AsyncEmbeddings(client._http_client)
@@ -124,6 +137,9 @@ class DeapiClient:
     model card's ``info.defaults`` (one catalogue request per client, cached), and ``seed`` defaults
     to -1 (random) where the API requires it. Pass ``False`` to send exactly what you set.
 
+    ``client.chat`` (LLM chat) talks to deAPI's OpenAI-compatible API at ``oai_base_url``
+    (env ``DEAPI_OAI_BASE_URL``, default ``https://oai.deapi.ai/v1``) with the same API key.
+
     Usage::
 
         client = DeapiClient(api_key="sk-...")
@@ -140,6 +156,7 @@ class DeapiClient:
     images: Any
     models: Any
     audio: Any
+    chat: Any
     transcription: Any
     video: Any
     embeddings: Any
@@ -159,6 +176,7 @@ class DeapiClient:
         api_version: str | None = None,
         fill_model_defaults: bool | None = None,
         max_retry_after: float | None = None,
+        oai_base_url: str | None = None,
         http_client: httpx.Client | None = None,
         owns_http_client: bool | None = None,
     ) -> None:
@@ -170,6 +188,7 @@ class DeapiClient:
             api_version=api_version,
             fill_model_defaults=fill_model_defaults,
             max_retry_after=max_retry_after,
+            oai_base_url=oai_base_url,
         )
         self._http_client = SyncHTTPClient(
             self._config, http_client, owns_http_client=owns_http_client
@@ -251,6 +270,7 @@ class AsyncDeapiClient:
     images: Any
     models: Any
     audio: Any
+    chat: Any
     transcription: Any
     video: Any
     embeddings: Any
@@ -270,6 +290,7 @@ class AsyncDeapiClient:
         api_version: str | None = None,
         fill_model_defaults: bool | None = None,
         max_retry_after: float | None = None,
+        oai_base_url: str | None = None,
         http_client: httpx.AsyncClient | None = None,
         owns_http_client: bool | None = None,
     ) -> None:
@@ -281,6 +302,7 @@ class AsyncDeapiClient:
             api_version=api_version,
             fill_model_defaults=fill_model_defaults,
             max_retry_after=max_retry_after,
+            oai_base_url=oai_base_url,
         )
         self._http_client = AsyncHTTPClient(
             self._config, http_client, owns_http_client=owns_http_client
@@ -360,6 +382,15 @@ __all__ = [
     "AsyncRealtime",
     "Realtime",
     "JobStatusEvent",
+    # Chat (LLMs)
+    "AsyncChatCompletionStream",
+    "ChatCompletion",
+    "ChatCompletionChunk",
+    "ChatCompletionMessage",
+    "ChatCompletionStream",
+    "ChatCompletionUsage",
+    "ChatModel",
+    "ChatModelPricing",
     # Types
     "Balance",
     "InferenceType",

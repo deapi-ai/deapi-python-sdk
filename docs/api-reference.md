@@ -13,6 +13,7 @@ Install: `pip install deapi-sdk` (`pip install deapi` is an unrelated package).
 - [Resource: audio](#resource-audio)
 - [Resource: video](#resource-video)
 - [Resource: transcription](#resource-transcription)
+- [Resource: chat](#resource-chat)
 - [Resource: embeddings](#resource-embeddings)
 - [Resource: ocr](#resource-ocr)
 - [Resource: prompts](#resource-prompts)
@@ -40,6 +41,8 @@ client = DeapiClient(
     *,
     api_key: str | None = None,            # Falls back to DEAPI_API_KEY. Format: sk-dp-<id>-<secret>
     base_url: str | None = None,           # Falls back to DEAPI_BASE_URL (default "https://api.deapi.ai")
+    oai_base_url: str | None = None,       # client.chat; falls back to DEAPI_OAI_BASE_URL
+                                           # (default "https://oai.deapi.ai/v1")
     timeout: float | None = None,          # Request timeout in seconds (default 30.0)
     max_retries: int | None = None,        # Retry attempts (default 3), see "Retry policy"
     api_version: str | None = None,        # Falls back to DEAPI_API_VERSION (only "v2" is accepted, default)
@@ -60,8 +63,8 @@ account and key-management endpoints.
 | `client.websocket_config()` | `WebSocketConfig` | Realtime WebSocket parameters of the account (`GET /websocket`, any key) |
 | `client.close()` | `None` | Close the HTTP connection |
 
-**Resources:** `images`, `audio`, `video`, `transcription`, `embeddings`, `ocr`, `prompts`, `models`,
-`jobs`, `account` and `keys`.
+**Resources:** `images`, `audio`, `video`, `transcription`, `chat`, `embeddings`, `ocr`, `prompts`,
+`models`, `jobs`, `account` and `keys`.
 
 ```python
 with DeapiClient() as client:
@@ -447,6 +450,95 @@ class Transcript(BaseModel):
 class TranscriptSegment(BaseModel):       # start, end, text, speaker, words
 class TranscriptWord(BaseModel):          # word, start, end, speaker, score
 ```
+
+---
+
+## Resource: chat
+
+LLM chat through deAPI's OpenAI-compatible API at `oai_base_url` (default
+`https://oai.deapi.ai/v1`, env `DEAPI_OAI_BASE_URL`), with the same API key and retry policy.
+
+### `chat.completions.create()`
+
+```python
+completion = client.chat.completions.create(
+    *,
+    model: str,                                  # e.g. "seed-2.0-mini"; see chat.models()
+    messages: Sequence[dict | BaseModel],        # OpenAI-style dicts, or a message returned by the SDK
+    stream: bool = False,                        # True -> ChatCompletionStream
+    timeout: float | None = None,                # per request; for a stream, the longest gap between chunks
+    **params,                                    # any Chat Completions parameter: max_tokens, temperature,
+                                                 # tools, tool_choice, response_format, stream_options,
+                                                 # reasoning_effort ("none" turns reasoning off;
+                                                 # "low", "medium", "high", ... per model), ...
+) -> ChatCompletion | ChatCompletionStream
+```
+
+`None` values in `params` are left out. `max_tokens` counts reasoning tokens too. A message model (e.g. `completion.choices[0].message`) is
+sent back with all its fields, including `reasoning_details`. On `AsyncDeapiClient` the call is
+awaited and a stream is an `AsyncChatCompletionStream` (`async for`, `async with`).
+
+```python
+class ChatCompletion(BaseModel):          # extra fields allowed
+    id: str | None; created: int | None; model: str | None
+    choices: list[ChatCompletionChoice]   # index, message, finish_reason
+    usage: ChatCompletionUsage | None
+    header_cost: float | None             # property: the X-DeAPI-Cost header (USD)
+    cost: float | None                    # property: usage.cost, else header_cost
+    text: str | None                      # property: choices[0].message.content
+
+class ChatCompletionMessage(BaseModel):
+    role: str; content: str | None; refusal: str | None
+    tool_calls: list[ChatCompletionToolCall] | None    # id, type, function.name, function.arguments
+    reasoning_content: str | None         # reasoning text
+    reasoning_details: list[dict] | None  # send back in the next turn (some models)
+
+class ChatCompletionUsage(BaseModel):
+    prompt_tokens: int | None; completion_tokens: int | None; total_tokens: int | None
+    cost: float | None                    # USD charged
+    prompt_tokens_details: dict | None; completion_tokens_details: dict | None
+
+class ChatCompletionStream:               # iterator of ChatCompletionChunk; context manager; close()
+    usage: ChatCompletionUsage | None     # from the final chunk (stream_options={"include_usage": True})
+    cost: float | None                    # property: usage.cost
+    response: httpx.Response
+
+class ChatCompletionChunk(BaseModel):
+    id; created; model
+    choices: list[ChatCompletionChunkChoice]  # index, delta (role, content, reasoning_content,
+                                              # reasoning_details, tool_calls), finish_reason
+    usage: ChatCompletionUsage | None     # only on the final usage chunk (empty choices)
+```
+
+Errors in the OpenAI shape (`{"error": {"message", "type", "code", "param"}}`) map to the SDK's
+exceptions: 401 `AuthenticationError`, 400 `ValidationError` (`errors = {param: [message]}`),
+402 `PaymentRequiredError`, 404 `NotFoundError`, `insufficient_quota` / `insufficient_balance`
+`InsufficientBalanceError` (not retried), other 429s `RateLimitError`, 5xx `ServerError`. An error event inside a stream
+raises `DeapiError`. A chat request is never resent after a timeout or a 5xx.
+
+### `chat.models()`
+
+```python
+models = client.chat.models() -> list[ChatModel]   # GET /models, the entries that have pricing
+
+class ChatModel(BaseModel):
+    id: str
+    context_length: int | None
+    architecture: ChatModelArchitecture | None   # input_modalities, output_modalities
+    top_provider: ChatModelTopProvider | None    # context_length, max_completion_tokens
+    supported_parameters: list[str]
+    pricing: ChatModelPricing
+    max_completion_tokens: int | None            # property
+    input_modalities: list[str]                  # property
+    def supports(self, parameter: str) -> bool   # e.g. "structured_outputs"
+
+class ChatModelPricing(BaseModel):              # USD per token, as listed
+    prompt: float | None; completion: float | None
+    input_cache_read: float | None; input_cache_write: float | None
+    prompt_per_1m; completion_per_1m; input_cache_read_per_1m; input_cache_write_per_1m   # USD per 1M tokens
+```
+
+The official `openai` package also works against `https://oai.deapi.ai/v1` with a deAPI key.
 
 ---
 
@@ -893,6 +985,7 @@ it with a TTL longer than `tolerance`) so a retried or replayed delivery is proc
 |----------|---------|-------------|
 | `DEAPI_API_KEY` | *(required)* | API key, `sk-dp-<id>-<secret>` |
 | `DEAPI_BASE_URL` | `https://api.deapi.ai` | API base URL |
+| `DEAPI_OAI_BASE_URL` | `https://oai.deapi.ai/v1` | OpenAI-compatible API base URL (`client.chat`) |
 | `DEAPI_API_VERSION` | `v2` | API version (only `v2` is accepted) |
 | `DEAPI_FILL_MODEL_DEFAULTS` | on | `0` stops the SDK filling unset parameters from model-card defaults |
 | `DEAPI_CLIENT_ID` | *(discovered)* | Client ID for `client.realtime()` when `client_id` is not passed |

@@ -8,6 +8,8 @@ from deapi_sdk._constants import API_PREFIX, API_VERSION
 from deapi_sdk._version import __version__
 
 _DEFAULT_BASE_URL = "https://api.deapi.ai"
+# OpenAI-compatible API (chat completions and the OpenAI-shaped /models list).
+_DEFAULT_OAI_BASE_URL = "https://oai.deapi.ai/v1"
 _DEFAULT_TIMEOUT = 30.0
 _DEFAULT_MAX_RETRIES = 3
 # Upper bound on how long we actually sleep for a 429 `Retry-After`, regardless of
@@ -26,6 +28,7 @@ class ClientConfig:
     api_version: str = API_VERSION
     fill_model_defaults: bool = True
     max_retry_after: float = _DEFAULT_MAX_RETRY_AFTER
+    oai_base_url: str = _DEFAULT_OAI_BASE_URL
     _user_agent: str = field(init=False, default=f"deapi-sdk/{__version__}")
 
     @classmethod
@@ -39,6 +42,7 @@ class ClientConfig:
         api_version: str | None = None,
         fill_model_defaults: bool | None = None,
         max_retry_after: float | None = None,
+        oai_base_url: str | None = None,
     ) -> ClientConfig:
         resolved_key = (api_key or os.environ.get("DEAPI_API_KEY", "")).strip()
         if not resolved_key:
@@ -59,6 +63,7 @@ class ClientConfig:
             max_retry_after=(
                 max_retry_after if max_retry_after is not None else _DEFAULT_MAX_RETRY_AFTER
             ),
+            oai_base_url=oai_base_url or os.environ.get("DEAPI_OAI_BASE_URL", _DEFAULT_OAI_BASE_URL),
         )
 
     @property

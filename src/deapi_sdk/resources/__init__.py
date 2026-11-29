@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from deapi_sdk.resources.account import AccountResource, AsyncAccountResource
 from deapi_sdk.resources.audio import AsyncAudio, Audio
+from deapi_sdk.resources.chat import AsyncChat, Chat
 from deapi_sdk.resources.embeddings import AsyncEmbeddings, Embeddings
 from deapi_sdk.resources.images import AsyncImages, Images
 from deapi_sdk.resources.keys import AsyncKeysResource, KeysResource
@@ -16,6 +17,7 @@ __all__ = [
     "AccountResource",
     "AsyncAccountResource",
     "AsyncAudio",
+    "AsyncChat",
     "AsyncEmbeddings",
     "AsyncImages",
     "AsyncKeysResource",
@@ -25,6 +27,7 @@ __all__ = [
     "AsyncTranscription",
     "AsyncVideo",
     "Audio",
+    "Chat",
     "Embeddings",
     "Images",
     "KeysResource",

@@ -15,6 +15,7 @@ Generate images, videos, audio, transcriptions, embeddings, and more — all thr
 - **Video description** — timestamped events and scenes of a video
 - **Audio** — text-to-speech (with voice cloning), text-to-music (with a style reference)
 - **Transcription** — URLs and file uploads, plain-text or structured JSON transcripts; fast transcription of short audio clips (no job to poll)
+- **Chat (LLMs)** — OpenAI-compatible chat completions with streaming, reasoning and per-request cost
 - **Embeddings, OCR, prompt enhancement**
 - **Account and keys** — balance, usage, payments, API-key management (ADMIN keys)
 - **Sync + Async** — both `DeapiClient` and `AsyncDeapiClient`
@@ -99,6 +100,7 @@ client = DeapiClient(
 |--------|----------------------|---------|
 | `api_key` | `DEAPI_API_KEY` | required |
 | `base_url` | `DEAPI_BASE_URL` | `https://api.deapi.ai` |
+| `oai_base_url` (`client.chat`) | `DEAPI_OAI_BASE_URL` | `https://oai.deapi.ai/v1` |
 | `api_version` | `DEAPI_API_VERSION` | `v2` |
 | `fill_model_defaults` | `DEAPI_FILL_MODEL_DEFAULTS` (`0` disables) | on |
 | `client_id` (`client.realtime()`) | `DEAPI_CLIENT_ID` | discovered from the API |
@@ -282,6 +284,58 @@ Synchronous transcription is in limited availability; accounts without access ge
 on `model`. Both are raised as `SyncTranscriptionUnavailableError` (also a `NotFoundError` /
 `ValidationError`). Clip limits are enforced by the API: a clip that is too long or too large is a
 `ValidationError` on `source_file`; its message states the limit and points to `create()`.
+
+### Chat (LLMs)
+
+Chat goes through deAPI's OpenAI-compatible API (`https://oai.deapi.ai/v1`) with the same API key.
+Requests and responses have the OpenAI Chat Completions shape, plus deAPI's extras: `usage.cost`
+(USD charged), `reasoning_content` and `reasoning_details`.
+
+```python
+completion = client.chat.completions.create(
+    model="seed-2.0-mini",
+    messages=[{"role": "user", "content": "Say hello in five words."}],
+    reasoning_effort="none",          # "none" turns reasoning off; low | medium | high | ... per model
+    max_tokens=32,                    # any other Chat Completions parameter works the same way
+)
+print(completion.text)                # choices[0].message.content
+print(completion.cost)                # usage.cost, else the X-DeAPI-Cost header
+
+# Continue the conversation: append the assistant message as is (keeps reasoning_details)
+messages = [{"role": "user", "content": "Hi"}, completion.choices[0].message, {"role": "user", "content": "More"}]
+
+# Streaming: an iterator of chunks; the final usage chunk carries the cost
+with client.chat.completions.create(
+    model="seed-2.0-mini", messages=messages, max_tokens=64,
+    stream=True, stream_options={"include_usage": True},
+) as stream:
+    for chunk in stream:
+        if chunk.choices and chunk.choices[0].delta.content:
+            print(chunk.choices[0].delta.content, end="")
+print(stream.usage, stream.cost)
+
+# Chat models with context, output limit and prices
+for m in client.chat.models():
+    print(m.id, m.context_length, m.max_completion_tokens, m.pricing.prompt_per_1m, m.pricing.completion_per_1m)
+```
+
+Tools, `tool_choice`, `response_format` (JSON schema) and the other OpenAI parameters are passed
+through as keyword arguments. Errors raise the usual SDK exceptions (`AuthenticationError`,
+`ValidationError` for a 400, `InsufficientBalanceError` when the account is out of credit,
+`RateLimitError`). Like other job-creating calls, a chat request is not resent after a timeout or a
+5xx. For long non-streamed answers raise `timeout=` (per call) or use `stream=True`. `max_tokens`
+counts reasoning tokens too: with reasoning on, a small cap can end the answer before any text.
+See the [OpenAI compatibility docs](https://docs.deapi.ai/openai-compatibility) for the
+parameters each model supports.
+
+The official `openai` package works too, pointed at the same endpoint:
+
+```python
+from openai import OpenAI
+
+oai = OpenAI(base_url="https://oai.deapi.ai/v1", api_key="sk-dp-<id>-<secret>")
+oai.chat.completions.create(model="seed-2.0-mini", messages=[{"role": "user", "content": "Hi"}])
+```
 
 ### Embeddings and OCR
 
@@ -624,6 +678,7 @@ The [`examples/`](https://github.com/deapi-ai/deapi-python-sdk/tree/main/example
 | [`async_batch.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/async_batch.py) | Concurrent async job submission |
 | [`transcription.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/transcription.py) | Transcription jobs, transcript parsing, price quotes |
 | [`transcription_sync.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/transcription_sync.py) | Fast transcription of a short audio clip (no job) |
+| [`chat.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/chat.py) | Chat completions, streaming with cost, chat model prices |
 | [`tts_and_audio.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/tts_and_audio.py) | Text-to-speech and music generation |
 | [`video_generation.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/video_generation.py) | Text-to-video and image-to-video |
 | [`realtime_status.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/realtime_status.py) | Live job progress over WebSocket |

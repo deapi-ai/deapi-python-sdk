@@ -2,6 +2,22 @@ from __future__ import annotations
 
 from deapi_sdk.types.account import Account, Payment, PaymentsPage, UsageReport
 from deapi_sdk.types.audio import Text2AudioParams, Text2MusicParams
+from deapi_sdk.types.chat import (
+    ChatCompletion,
+    ChatCompletionChoice,
+    ChatCompletionChunk,
+    ChatCompletionChunkChoice,
+    ChatCompletionMessage,
+    ChatCompletionToolCall,
+    ChatCompletionToolCallFunction,
+    ChatCompletionUsage,
+    ChatModel,
+    ChatModelArchitecture,
+    ChatModelPricing,
+    ChatModelTopProvider,
+    ChoiceDelta,
+    ChoiceDeltaToolCall,
+)
 from deapi_sdk.types.common import (
     Balance,
     JobResult,
@@ -37,6 +53,20 @@ __all__ = [
     "ApiKeysPage",
     "Aud2VideoParams",
     "Balance",
+    "ChatCompletion",
+    "ChatCompletionChoice",
+    "ChatCompletionChunk",
+    "ChatCompletionChunkChoice",
+    "ChatCompletionMessage",
+    "ChatCompletionToolCall",
+    "ChatCompletionToolCallFunction",
+    "ChatCompletionUsage",
+    "ChatModel",
+    "ChatModelArchitecture",
+    "ChatModelPricing",
+    "ChatModelTopProvider",
+    "ChoiceDelta",
+    "ChoiceDeltaToolCall",
     "EnhancePromptResult",
     "Img2ImgParams",
     "Img2TextParams",

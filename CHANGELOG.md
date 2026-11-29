@@ -19,6 +19,21 @@ Versions follow [Semantic Versioning](https://semver.org/) (pre-1.0: minor versi
   accounts without access get a 404 or a 422 on `model`, raised as this error. It is also a
   `NotFoundError` or a `ValidationError`, so existing handlers keep catching it.
 - Example `examples/transcription_sync.py`.
+- `client.chat`: LLM chat through deAPI's OpenAI-compatible API (`https://oai.deapi.ai/v1`, same API
+  key), on the sync and async clients.
+  - `chat.completions.create(model=..., messages=[...], **params)` returns a `ChatCompletion` in the
+    OpenAI shape with deAPI's extras: `usage.cost`, the `X-DeAPI-Cost` header (`header_cost`),
+    `reasoning_content` and `reasoning_details`. Any other Chat Completions parameter is passed
+    through; a message returned by the SDK can be appended to `messages` as is.
+  - `stream=True` returns a `ChatCompletionStream` / `AsyncChatCompletionStream` of
+    `ChatCompletionChunk`s; with `stream_options={"include_usage": True}` its `usage` and `cost`
+    come from the final chunk.
+  - `chat.models()` lists the chat models (`ChatModel`: context length, output limit, supported
+    parameters, `pricing` with per-1M-token helpers).
+- `oai_base_url` client option and `DEAPI_OAI_BASE_URL` environment variable.
+- Errors in the OpenAI shape (`{"error": {...}}`) map to the SDK's exceptions; a 400 is a
+  `ValidationError` and a 429 `insufficient_quota` an `InsufficientBalanceError` (not retried).
+- Example `examples/chat.py`.
 
 ## [0.6.1] - 2026-11-19
 
