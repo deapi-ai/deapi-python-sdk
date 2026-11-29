@@ -251,8 +251,8 @@ for seg in transcript.segments:
 
 **Two transcript formats.** Models whose card has `info.limits.output_format: "json"` (for example
 `WhisperLargeV3Ct2`) always return a JSON document (`text`, `language`, `segments` with
-`start`/`end`/`speaker`/`words`). Models with `output_format: null` (for example `WhisperLargeV3`)
-return plain text with timestamps inline. `client.transcription.get_transcript(result)` (or
+`start`/`end`/`speaker`/`words`). Models with `output_format: null` return plain text with
+timestamps inline. `client.transcription.get_transcript(result)` (or
 `deapi_sdk.parse_transcript(raw)`) handles both and returns a `Transcript` whose `format` is `"json"` or
 `"text"` (`segments` is empty for text). Result URLs are downloaded without your API key.
 
@@ -620,7 +620,7 @@ The [`examples/`](https://github.com/deapi-ai/deapi-python-sdk/tree/main/example
 |------|-------------|
 | [`basic_image.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/basic_image.py) | Image generation, transformation, upscale |
 | [`async_batch.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/async_batch.py) | Concurrent async job submission |
-| [`transcription.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/transcription.py) | Transcription with JSON and plain-text transcripts |
+| [`transcription.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/transcription.py) | Transcription jobs, transcript parsing, price quotes |
 | [`transcription_sync.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/transcription_sync.py) | Synchronous transcription of a short clip (no job) |
 | [`tts_and_audio.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/tts_and_audio.py) | Text-to-speech and music generation |
 | [`video_generation.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/video_generation.py) | Text-to-video and image-to-video |

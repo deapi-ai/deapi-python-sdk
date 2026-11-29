@@ -425,7 +425,7 @@ Uses the inline `result` if present, otherwise downloads `result_url` with a pla
 | `info.limits.output_format` | Example model | Result |
 |-----------------------------|---------------|--------|
 | `"json"` | `WhisperLargeV3Ct2` | Always a JSON document: `text`, `language`, `segments` (`start`, `end`, `speaker`, `words`) |
-| `null` | `WhisperLargeV3` | Plain text; timestamps inline (`[0:50 - 1:49] ...`) when requested |
+| `null` | — | Plain text; timestamps inline (`[0:50 - 1:49] ...`) when requested |
 
 `deapi_sdk.parse_transcript(raw, output_format=None)` does the parsing without a client and never
 raises. `deapi_sdk.transcript_output_format(model_card)` reads the card field.

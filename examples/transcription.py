@@ -1,6 +1,6 @@
 """Transcription examples.
 
-Demonstrates the unified transcription endpoint and both transcript formats.
+Demonstrates the unified transcription endpoint, transcript parsing and price quotes.
 
 Usage:
     export DEAPI_API_KEY="sk-dp-<id>-<secret>"
@@ -17,8 +17,8 @@ client = DeapiClient()
 #
 # Models whose card has info.limits.output_format == "json" (e.g. WhisperLargeV3Ct2)
 # always return a JSON document (text, language, segments with start/end/speaker/words).
-# Models with output_format == null (e.g. WhisperLargeV3) return plain text with
-# timestamps written inline. get_transcript() handles both and returns a Transcript.
+# Models with output_format == null return plain text with timestamps written
+# inline. get_transcript() handles both and returns a Transcript.
 
 
 def show(model: str, **options) -> None:
@@ -41,9 +41,6 @@ def show(model: str, **options) -> None:
 print("JSON-format model (segments, optional diarization):")
 show("WhisperLargeV3Ct2", ts_level="segment", diarize=True, lang="en")
 
-print("\nPlain-text model (timestamps inline in the text):")
-show("WhisperLargeV3")
-
 # --- Unified endpoint — file upload ---
 
 # Uncomment to run — requires an audio/video file:
@@ -52,7 +49,7 @@ show("WhisperLargeV3")
 # job = client.transcription.create(
 #     source_file=Path("interview.mp3"),   # Path, bytes or a binary file object (a plain str is rejected)
 #     include_ts=False,
-#     model="WhisperLargeV3",
+#     model="WhisperLargeV3Ct2",
 #     return_result_in_response=True,
 # )
 # result = job.wait()
@@ -64,14 +61,14 @@ print("\nCalculating transcription price...")
 price = client.transcription.create_price(
     source_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
     include_ts=True,
-    model="WhisperLargeV3",
+    model="WhisperLargeV3Ct2",
 )
 print(f"Cost: ${price.price}")
 
 # Or estimate by duration (skip URL metadata fetch):
 price = client.transcription.create_price(
     include_ts=True,
-    model="WhisperLargeV3",
+    model="WhisperLargeV3Ct2",
     duration_seconds=120.0,
 )
 print(f"Cost for 2 min audio: ${price.price}")
