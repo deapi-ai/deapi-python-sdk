@@ -294,7 +294,7 @@ job = client.embeddings.create(
     return_result_in_response=True,
 )
 
-job = client.ocr.extract(image=Path("scan.png"), model="Nanonets_Ocr_S_F16", return_result_in_response=True)
+job = client.ocr.extract(image=Path("scan.png"), model="LightOnOcr_3_4B_Q8", return_result_in_response=True)
 ```
 
 ### Prompt Enhancement

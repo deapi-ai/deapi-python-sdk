@@ -314,10 +314,10 @@ class TestMusic:
     @respx.mock
     def test_json_without_reference(self, client: DeapiClient) -> None:
         route = _mock("audio/music")
-        client.audio.compose(caption="lofi", model="AceStep_1_5_Turbo", duration=30, lyrics="[Instrumental]")
+        client.audio.compose(caption="lofi", model="AceStep_1_5_XL_Turbo_INT8", duration=30, lyrics="[Instrumental]")
         assert not _is_multipart(route)
         assert _json(route) == {
-            "caption": "lofi", "model": "AceStep_1_5_Turbo", "duration": 30, "lyrics": "[Instrumental]",
+            "caption": "lofi", "model": "AceStep_1_5_XL_Turbo_INT8", "duration": 30, "lyrics": "[Instrumental]",
         }
 
     @respx.mock
@@ -379,7 +379,7 @@ class TestPrompts:
     @respx.mock
     def test_enhance_sends_type_and_model_slug(self, client: DeapiClient) -> None:
         route = _mock("prompts/enhancements", {"prompt": "better", "negative_prompt": None})
-        result = client.prompts.enhance(prompt="a cat", type="audio.music", model_slug="AceStep_1_5_Turbo")
+        result = client.prompts.enhance(prompt="a cat", type="audio.music", model_slug="AceStep_1_5_XL_Turbo_INT8")
         assert result.prompt == "better"
         body = _body(route)
         assert 'name="type"' in body and "audio.music" in body
