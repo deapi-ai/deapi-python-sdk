@@ -16,7 +16,7 @@ from deapi_sdk.types.transcription import SyncTranscriptionResult
 SYNC_TRANSCRIPTION_MODEL = "FluidSpeechPro"
 # Appended to a 422 on ``source_file``; the API message itself states the current limit.
 _SYNC_LIMIT_HINT = (
-    "Fast transcription takes short audio clips only; "
+    "Fast transcription is for short audio clips; "
     "for longer audio use the regular transcription, client.transcription.create()."
 )
 
