@@ -304,10 +304,10 @@ print(completion.cost)                # usage.cost, else the X-DeAPI-Cost header
 # Continue the conversation: append the assistant message as is (keeps reasoning_details)
 messages = [{"role": "user", "content": "Hi"}, completion.choices[0].message, {"role": "user", "content": "More"}]
 
-# Streaming: an iterator of chunks; the final usage chunk carries the cost
+# Streaming: an iterator of chunks. The SDK asks for the final usage chunk by default
+# (stream_options={"include_usage": True}); it has empty choices and carries the cost.
 with client.chat.completions.create(
-    model="seed-2.0-mini", messages=messages, max_tokens=64,
-    stream=True, stream_options={"include_usage": True},
+    model="seed-2.0-mini", messages=messages, max_tokens=64, stream=True,
 ) as stream:
     for chunk in stream:
         if chunk.choices and chunk.choices[0].delta.content:

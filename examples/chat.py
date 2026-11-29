@@ -40,8 +40,7 @@ with DeapiClient() as client:
         messages=messages,
         reasoning_effort="none",
         max_tokens=32,
-        stream=True,
-        stream_options={"include_usage": True},
+        stream=True,   # the SDK asks for the final usage chunk (with the cost) by default
     ) as stream:
         for chunk in stream:
             if chunk.choices and chunk.choices[0].delta.content:

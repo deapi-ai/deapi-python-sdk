@@ -26,8 +26,8 @@ Versions follow [Semantic Versioning](https://semver.org/) (pre-1.0: minor versi
     `reasoning_content` and `reasoning_details`. Any other Chat Completions parameter is passed
     through; a message returned by the SDK can be appended to `messages` as is.
   - `stream=True` returns a `ChatCompletionStream` / `AsyncChatCompletionStream` of
-    `ChatCompletionChunk`s; with `stream_options={"include_usage": True}` its `usage` and `cost`
-    come from the final chunk.
+    `ChatCompletionChunk`s. Unless `stream_options` is given, the SDK sends
+    `{"include_usage": True}`, so the stream's `usage` and `cost` come from the final chunk.
   - `reasoning_effort` is typed as `ReasoningEffort` (`"none"` ... `"max"`), other strings allowed.
   - Chat requests are sent once and never retried automatically (every accepted request is billed).
   - `chat.models()` lists the chat models (`ChatModel`: context length, output limit, supported

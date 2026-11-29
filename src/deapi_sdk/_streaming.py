@@ -61,7 +61,7 @@ class ChatCompletionStream:
 
     Use it in a ``with`` block (or call ``close()``) so the connection is released when you stop
     early; it is closed automatically once fully consumed. ``usage`` holds the final usage chunk
-    (``stream_options={"include_usage": True}``), and ``cost`` its USD charge.
+    (sent by default; see ``chat.completions.create``), and ``cost`` its USD charge.
     """
 
     def __init__(self, response: httpx.Response) -> None:

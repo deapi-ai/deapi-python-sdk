@@ -128,7 +128,7 @@ class ChatCompletionChunkChoice(_Model):
 class ChatCompletionChunk(_Model):
     """One streamed chunk (``stream=True``).
 
-    With ``stream_options={"include_usage": True}`` the last chunk has empty ``choices`` and
+    With ``stream_options={"include_usage": True}`` (the SDK default) the last chunk has empty ``choices`` and
     carries ``usage`` (including ``cost``).
     """
 

@@ -476,6 +476,8 @@ completion = client.chat.completions.create(
 ) -> ChatCompletion | ChatCompletionStream
 ```
 
+With `stream=True` and no `stream_options`, the SDK sends `stream_options={"include_usage": True}`, so
+the last chunk (empty `choices`) carries `usage` and `cost`; pass `{"include_usage": False}` to opt out.
 `None` values in `params` are left out. `max_tokens` counts reasoning tokens too. A message model (e.g. `completion.choices[0].message`) is
 sent back with all its fields, including `reasoning_details`. On `AsyncDeapiClient` the call is
 awaited and a stream is an `AsyncChatCompletionStream` (`async for`, `async with`).
@@ -501,7 +503,7 @@ class ChatCompletionUsage(BaseModel):
     prompt_tokens_details: dict | None; completion_tokens_details: dict | None
 
 class ChatCompletionStream:               # iterator of ChatCompletionChunk; context manager; close()
-    usage: ChatCompletionUsage | None     # from the final chunk (stream_options={"include_usage": True})
+    usage: ChatCompletionUsage | None     # from the final usage chunk (requested by default)
     cost: float | None                    # property: usage.cost
     response: httpx.Response
 

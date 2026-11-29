@@ -219,7 +219,9 @@ class TestStreaming:
         assert isinstance(stream, ChatCompletionStream)
         chunks = list(stream)
 
-        assert json.loads(route.calls.last.request.content)["stream"] is True
+        body = json.loads(route.calls.last.request.content)
+        assert body["stream"] is True
+        assert body["stream_options"] == {"include_usage": True}
         assert len(chunks) == 4
         assert chunks[0].choices[0].delta.reasoning_content == "Thinking"
         assert "".join(c.choices[0].delta.content or "" for c in chunks if c.choices) == "Hello!"
@@ -228,6 +230,28 @@ class TestStreaming:
         assert stream.usage is not None and stream.usage.total_tokens == 15
         assert stream.cost == 0.0000123
         assert stream.response.is_closed
+
+    @respx.mock
+    def test_include_usage_is_the_default(self, chat_client: DeapiClient) -> None:
+        route = respx.post(CHAT_URL).mock(return_value=httpx.Response(200, content=STREAM_BODY))
+        messages = [{"role": "user", "content": "x"}]
+
+        list(chat_client.chat.completions.create(model="m", messages=messages, stream=True))
+        assert json.loads(route.calls.last.request.content)["stream_options"] == {"include_usage": True}
+
+        list(chat_client.chat.completions.create(
+            model="m", messages=messages, stream=True, stream_options={"include_usage": False},
+        ))
+        assert json.loads(route.calls.last.request.content)["stream_options"] == {"include_usage": False}
+
+        chat_client.chat.completions.create(model="m", messages=messages, stream=True, stream_options=None).close()
+        assert json.loads(route.calls.last.request.content)["stream_options"] == {"include_usage": True}
+
+    @respx.mock
+    def test_no_stream_options_without_stream(self, chat_client: DeapiClient) -> None:
+        route = respx.post(CHAT_URL).mock(return_value=httpx.Response(200, json=COMPLETION))
+        chat_client.chat.completions.create(model="m", messages=[{"role": "user", "content": "x"}])
+        assert "stream_options" not in json.loads(route.calls.last.request.content)
 
     @respx.mock
     def test_stream_without_done_and_multiline_data(self, chat_client: DeapiClient) -> None:

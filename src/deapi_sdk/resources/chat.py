@@ -42,6 +42,8 @@ def _build_body(
     body.update({k: v for k, v in params.items() if v is not None})
     if stream:
         body["stream"] = True
+        # Ask for the final usage chunk (with ``cost``) unless the caller set stream_options.
+        body.setdefault("stream_options", {"include_usage": True})
     return body
 
 
@@ -133,8 +135,9 @@ class ChatCompletions:
                 ``completion.choices[0].message``) can be appended as is; its ``reasoning_details``
                 go back with it.
             stream: Return a ``ChatCompletionStream`` of chunks instead of a ``ChatCompletion``.
-                Pass ``stream_options={"include_usage": True}`` to get a final chunk with
-                ``usage`` (and ``cost``).
+                Unless you pass ``stream_options``, the SDK sends ``{"include_usage": True}``, so
+                the last chunk (empty ``choices``) carries ``usage`` with ``cost``; pass
+                ``stream_options={"include_usage": False}`` to leave it out.
             reasoning_effort: ``"none"`` | ``"minimal"`` (reasoning off) | ``"low"`` | ``"medium"`` |
                 ``"high"`` | ``"xhigh"`` | ``"max"``. Not every model takes every value; an
                 unsupported one is a ``ValidationError`` (400) listing the supported values.
