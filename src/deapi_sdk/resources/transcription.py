@@ -14,12 +14,10 @@ from deapi_sdk.types.transcription import SyncTranscriptionResult
 
 # The model used by ``transcribe_sync()`` unless another is passed.
 SYNC_TRANSCRIPTION_MODEL = "FluidSpeechPro"
-# Synchronous (fast) transcription takes short audio only.
-SYNC_TRANSCRIPTION_MAX_SECONDS = 60
-SYNC_TRANSCRIPTION_MAX_BYTES = 16 * 1024 * 1024  # 16 MiB
+# Appended to a 422 on ``source_file``; the API message itself states the current limit.
 _SYNC_LIMIT_HINT = (
-    "Fast (synchronous) transcription takes short audio only: up to 60 s and 16 MiB per file. "
-    "For longer audio use the regular transcription, client.transcription.create()."
+    "Fast transcription takes short audio clips only; "
+    "for longer audio use the regular transcription, client.transcription.create()."
 )
 
 
@@ -129,16 +127,7 @@ def _build_sync(
     if include_ts is None and ts_level:
         include_ts = True
     fields = drop_none({"model": model, "include_ts": include_ts, "ts_level": ts_level})
-    return {"data": _form(fields), "files": [("source_file", _sync_file_part(source_file))]}
-
-
-def _sync_file_part(source_file: FileInput) -> tuple[str, bytes, str]:
-    """Read the upload and refuse a file over 16 MiB before sending it."""
-    part = normalize_file(source_file, "source_file")
-    size = len(part[1])
-    if size > SYNC_TRANSCRIPTION_MAX_BYTES:
-        raise ValueError(f"source_file is {size} bytes, over 16 MiB. {_SYNC_LIMIT_HINT}")
-    return part
+    return {"data": _form(fields), "files": [("source_file", normalize_file(source_file, "source_file"))]}
 
 
 def _build_sync_price(
@@ -156,11 +145,9 @@ def _build_sync_price(
         raise ValueError("Provide either 'source_file' or 'duration_seconds', not both.")
     if source_file is None and duration_seconds is None:
         raise ValueError("Either 'source_file' or 'duration_seconds' is required.")
-    if duration_seconds is not None and duration_seconds > SYNC_TRANSCRIPTION_MAX_SECONDS:
-        raise ValueError(f"duration_seconds is {duration_seconds}. {_SYNC_LIMIT_HINT}")
     parts: list[tuple[str, Any]] = [("model", (None, model))]
     if source_file is not None:
-        parts.append(("source_file", _sync_file_part(source_file)))
+        parts.append(("source_file", normalize_file(source_file, "source_file")))
     else:
         parts.append(("duration_seconds", (None, str(duration_seconds))))
     return {"files": parts}
@@ -170,8 +157,9 @@ def _raise_sync_error(exc: NotFoundError | ValidationError) -> None:
     """Re-raise a synchronous-transcription error in its more useful form; otherwise return.
 
     A 404 or a 422 on ``model`` becomes ``SyncTranscriptionUnavailableError``. A 422 on
-    ``source_file`` (audio too long, file too large or unreadable) stays a ``ValidationError``
-    whose message also points to ``create()`` for longer audio; ``errors`` and ``body`` are kept.
+    ``source_file`` (audio too long, file too large or unreadable) stays a ``ValidationError``:
+    the API message (which states the current limit) is kept and followed by a pointer to
+    ``create()`` for longer audio; ``errors`` and ``body`` are unchanged.
     """
     unavailable = sync_transcription_unavailable(exc)
     if unavailable is not None:
@@ -296,28 +284,27 @@ class Transcription:
         include_ts: bool | None = None,
         ts_level: str | None = None,
     ) -> SyncTranscriptionResult:
-        """Fast transcription for short audio only: up to 60 s and 16 MiB per file.
+        """Fast transcription for short audio clips (voice notes, commands).
 
-        The transcript comes back in the same call (no job, no polling). Use it for voice notes,
-        commands and short clips; for anything longer use the regular transcription, ``create()``.
-        A file over 16 MiB is refused locally with ``ValueError`` before it is uploaded. The
+        The transcript comes back in the same call (no job, no polling). For longer audio use the
+        regular transcription, ``create()``. The API sets the length and size limits; a file over
+        them is rejected with a ``ValidationError`` on ``source_file`` that states the limit. The
         language is detected and returned.
 
         Synchronous transcription is in limited availability; accounts without access get a 404
         or a 422 on ``model``, raised as ``SyncTranscriptionUnavailableError``.
 
         Args:
-            source_file: Audio file up to 60 s and 16 MiB (``Path``, ``bytes`` or a binary file
-                object): mp3, wav, ogg, flac, aac, m4a/mp4 or webm. A longer clip is rejected with a
-                ``ValidationError`` on ``source_file`` whose message points to ``create()``.
+            source_file: A short audio clip (``Path``, ``bytes`` or a binary file object): mp3, wav,
+                ogg, flac, aac, m4a/mp4 or webm.
             model: Synchronous transcription model.
             include_ts: Return timed ``segments``. Implied when ``ts_level`` is set.
             ts_level: ``segment`` (the default with timestamps) or ``word`` (segments with ``words``).
 
         Raises:
             SyncTranscriptionUnavailableError: The account cannot use synchronous transcription.
-            ValidationError: Bad file (over 60 s, unsupported type) or other bad input.
-            ValueError: ``source_file`` is over 16 MiB (checked before uploading).
+            ValidationError: Bad file (too long, too large, unsupported type) or other bad input;
+                a ``source_file`` error also points to ``create()``.
             InsufficientBalanceError: Not enough credit.
         """
         kwargs = _build_sync(source_file=source_file, model=model, include_ts=include_ts, ts_level=ts_level)
@@ -335,12 +322,11 @@ class Transcription:
         source_file: FileInput | None = None,
         duration_seconds: float | None = None,
     ) -> PriceResult:
-        """Price of fast transcription (short audio only: up to 60 s and 16 MiB per file).
+        """Price of fast transcription for short audio clips (``transcribe_sync()``).
 
         Quotes from the file or from ``duration_seconds`` (not both); billed per second of audio.
-        A ``duration_seconds`` over 60 or a file over 16 MiB raises ``ValueError`` locally (use
-        ``create_price()`` for longer audio). Raises ``SyncTranscriptionUnavailableError`` like
-        ``transcribe_sync()``.
+        For longer audio quote the regular transcription with ``create_price()``. Raises
+        ``SyncTranscriptionUnavailableError`` like ``transcribe_sync()``.
         """
         kwargs = _build_sync_price(model=model, source_file=source_file, duration_seconds=duration_seconds)
         try:
@@ -440,7 +426,7 @@ class AsyncTranscription:
         include_ts: bool | None = None,
         ts_level: str | None = None,
     ) -> SyncTranscriptionResult:
-        """Fast transcription for short audio only (up to 60 s, 16 MiB). See ``Transcription.transcribe_sync``."""
+        """Fast transcription for short audio clips. See ``Transcription.transcribe_sync``."""
         kwargs = _build_sync(source_file=source_file, model=model, include_ts=include_ts, ts_level=ts_level)
         try:
             resp = await self._client.post(self._client._resolve_endpoint("transcribe_sync"), **kwargs)
@@ -456,7 +442,7 @@ class AsyncTranscription:
         source_file: FileInput | None = None,
         duration_seconds: float | None = None,
     ) -> PriceResult:
-        """Price of fast transcription (up to 60 s, 16 MiB). See ``Transcription.transcribe_sync_price``."""
+        """Price of fast transcription. See ``Transcription.transcribe_sync_price``."""
         kwargs = _build_sync_price(model=model, source_file=source_file, duration_seconds=duration_seconds)
         try:
             resp = await self._client.post(self._client._resolve_endpoint("transcribe_sync_price"), **kwargs)

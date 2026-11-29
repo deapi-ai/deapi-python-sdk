@@ -367,14 +367,15 @@ the quote is lower than the charge.
 
 ### `transcribe_sync()` / `transcribe_sync_price()`
 
-Fast transcription for **short audio only: up to 60 seconds and 16 MiB per file**. The transcript is
-in the response; there is no job to poll. For voice notes, commands and short clips; for anything
-longer use the regular transcription, `create()`.
+Fast transcription for **short audio clips** (currently up to 60 seconds; see the
+[deAPI docs](https://docs.deapi.ai) for the current limits). The transcript is in the response; there is no job
+to poll. For voice notes, commands and short clips; for longer audio use the regular
+transcription, `create()`.
 
 ```python
 result = client.transcription.transcribe_sync(
     *,
-    source_file: FileInput,                     # audio up to 60 s / 16 MiB: aac, mpeg, mp4/m4a, ogg, wav, webm, flac
+    source_file: FileInput,                     # short clip: aac, mpeg, mp4/m4a, ogg, wav, webm, flac
     model: str = "FluidSpeechPro",
     include_ts: bool | None = None,             # implied by ts_level
     ts_level: str | None = None,                # "segment" (default with timestamps) | "word"
@@ -384,7 +385,7 @@ price = client.transcription.transcribe_sync_price(
     *,
     model: str = "FluidSpeechPro",
     source_file: FileInput | None = None,       # exactly one of source_file / duration_seconds
-    duration_seconds: float | None = None,      # up to 60
+    duration_seconds: float | None = None,
 ) -> PriceResult
 ```
 
@@ -403,9 +404,9 @@ class SyncTranscriptionResult(BaseModel):
 
 Synchronous transcription is in limited availability; accounts without access get a 404 or a 422
 on `model`, raised as `SyncTranscriptionUnavailableError` (also a `NotFoundError` /
-`ValidationError`). Limits are checked locally where it is cheap: a file over 16 MiB, or a
-`duration_seconds` over 60 in a quote, raises `ValueError` before anything is sent. A clip over
-60 seconds or a bad file is a `ValidationError` on `source_file`; its message points to `create()`.
+`ValidationError`). The SDK does not check clip limits itself (the API sets them and they can
+change): a clip that is too long or a bad file is a `ValidationError` on `source_file`, with the
+API's message (which states the limit) followed by a pointer to `create()`.
 Missing credit is an `InsufficientBalanceError`, and the rate limit (shared with `create()`) a
 `RateLimitError`.
 

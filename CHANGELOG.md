@@ -8,13 +8,13 @@ Versions follow [Semantic Versioning](https://semver.org/) (pre-1.0: minor versi
 ### Added
 
 - `client.transcription.transcribe_sync()` (sync and async clients): fast transcription for short
-  audio only, up to 60 seconds and 16 MiB per file (voice notes, commands, short clips; use
-  `create()` for anything longer). The transcript comes back in the response as the new
+  audio clips (voice notes, commands; use `create()` for longer audio). The transcript comes back
+  in the response as the new
   `SyncTranscriptionResult` (`transcription`, `language`, `duration`, `price`, optional `segments`
   with `words`); there is no job to poll. `transcribe_sync_price()` quotes it from the file or from
-  `duration_seconds`. The model defaults to `FluidSpeechPro`. A file over 16 MiB, or a quote for
-  over 60 seconds, raises `ValueError` before anything is sent; a 422 on `source_file` (e.g. a clip
-  over 60 seconds) stays a `ValidationError` whose message points to `create()`.
+  `duration_seconds`. The model defaults to `FluidSpeechPro`. Clip limits are set by the API: a
+  422 on `source_file` (e.g. a clip that is too long) stays a `ValidationError` with the API's
+  message, followed by a pointer to `create()`.
 - `SyncTranscriptionUnavailableError`: synchronous transcription is in limited availability;
   accounts without access get a 404 or a 422 on `model`, raised as this error. It is also a
   `NotFoundError` or a `ValidationError`, so existing handlers keep catching it.

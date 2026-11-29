@@ -1,8 +1,8 @@
-"""Fast transcription for short audio only: up to 60 seconds and 16 MiB per file.
+"""Fast transcription for short audio clips (voice notes, commands).
 
 The transcript comes back in the same HTTP response: no job, no polling, no webhook.
-For voice notes, commands and short clips; for anything longer use the regular
-transcription, ``client.transcription.create()`` (see transcription.py).
+For longer audio use the regular transcription, ``client.transcription.create()``
+(see transcription.py). The current clip limits are in the deAPI docs: https://docs.deapi.ai
 
 Synchronous transcription is in limited availability; accounts without access get a 404
 or a 422 on ``model`` (raised as ``SyncTranscriptionUnavailableError``).
@@ -32,11 +32,10 @@ with DeapiClient() as client:
     except SyncTranscriptionUnavailableError:
         print("Synchronous transcription is not available for this account; use transcription.create().")
         raise SystemExit(1) from None
-    except (ValueError, ValidationError) as e:
-        # ValueError: file over 16 MiB, refused before upload.
-        # ValidationError: e.g. errors["source_file"] for a clip over 60 s or an unsupported type.
-        # Both messages point to transcription.create() for longer audio.
-        print(e)
+    except ValidationError as e:
+        # e.g. errors["source_file"]: the clip is too long or too large (the message states the
+        # limit and points to transcription.create()), or the file type is not supported.
+        print(e.message, e.errors)
         raise SystemExit(1) from None
 
     print(f"[{result.language}] {result.transcription}")

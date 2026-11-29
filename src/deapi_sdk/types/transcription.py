@@ -18,7 +18,7 @@ class TranscribeParams(BaseModel):
 
 
 class SyncTranscriptionResult(BaseModel):
-    """Result of ``transcription.transcribe_sync()`` (fast transcription of audio up to 60 s).
+    """Result of ``transcription.transcribe_sync()`` (fast transcription of a short audio clip).
 
     The transcript itself; there is no job to poll.
 
