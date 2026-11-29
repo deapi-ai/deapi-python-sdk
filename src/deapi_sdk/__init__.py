@@ -19,6 +19,7 @@ from deapi_sdk._exceptions import (
     IpNotAllowedError,
     JobTimeoutError,
     KeyLimitExceededError,
+    ModelRetiredError,
     NetworkError,
     NotFoundError,
     PayloadTooLargeError,
@@ -29,6 +30,7 @@ from deapi_sdk._exceptions import (
     ServerError,
     SyncTranscriptionUnavailableError,
     ValidationError,
+    WebSearchUnavailableError,
 )
 from deapi_sdk._polling import AsyncJob, AsyncJobs, Job, Jobs
 from deapi_sdk._realtime import AsyncRealtime, Realtime
@@ -63,6 +65,7 @@ from deapi_sdk.types.common import (
 )
 from deapi_sdk.types.transcription import SyncTranscriptionResult
 from deapi_sdk.types.video import VideoDescription, VideoEvent, parse_video_description
+from deapi_sdk.types.web import WebPage, WebResults
 from deapi_sdk.types.websocket import WebSocketConfig, WebSocketConnection
 from deapi_sdk.webhook import (
     InvalidSignatureError,
@@ -87,6 +90,7 @@ def _attach_resources_sync(client: DeapiClient) -> None:
         Prompts,
         Transcription,
         Video,
+        Web,
     )
     client.images = Images(client._http_client)
     client.models = Models(client._http_client)
@@ -94,6 +98,7 @@ def _attach_resources_sync(client: DeapiClient) -> None:
     client.chat = Chat(client._http_client)
     client.transcription = Transcription(client._http_client)
     client.video = Video(client._http_client)
+    client.web = Web(client._http_client)
     client.embeddings = Embeddings(client._http_client)
     client.prompts = Prompts(client._http_client)
     client.ocr = OCR(client._http_client)
@@ -115,6 +120,7 @@ def _attach_resources_async(client: AsyncDeapiClient) -> None:
         AsyncPrompts,
         AsyncTranscription,
         AsyncVideo,
+        AsyncWeb,
     )
     client.images = AsyncImages(client._http_client)
     client.models = AsyncModels(client._http_client)
@@ -122,6 +128,7 @@ def _attach_resources_async(client: AsyncDeapiClient) -> None:
     client.chat = AsyncChat(client._http_client)
     client.transcription = AsyncTranscription(client._http_client)
     client.video = AsyncVideo(client._http_client)
+    client.web = AsyncWeb(client._http_client)
     client.embeddings = AsyncEmbeddings(client._http_client)
     client.prompts = AsyncPrompts(client._http_client)
     client.ocr = AsyncOCR(client._http_client)
@@ -160,6 +167,7 @@ class DeapiClient:
     chat: Any
     transcription: Any
     video: Any
+    web: Any
     embeddings: Any
     prompts: Any
     ocr: Any
@@ -274,6 +282,7 @@ class AsyncDeapiClient:
     chat: Any
     transcription: Any
     video: Any
+    web: Any
     embeddings: Any
     prompts: Any
     ocr: Any
@@ -411,6 +420,8 @@ __all__ = [
     "TranscriptWord",
     "VideoDescription",
     "VideoEvent",
+    "WebPage",
+    "WebResults",
     "parse_transcript",
     "parse_video_description",
     "transcript_output_format",
@@ -425,6 +436,7 @@ __all__ = [
     "IpNotAllowedError",
     "JobTimeoutError",
     "KeyLimitExceededError",
+    "ModelRetiredError",
     "PayloadTooLargeError",
     "PaymentRequiredError",
     "PermissionDeniedError",
@@ -434,6 +446,7 @@ __all__ = [
     "ServerError",
     "SyncTranscriptionUnavailableError",
     "ValidationError",
+    "WebSearchUnavailableError",
     # Webhook
     "InvalidSignatureError",
     "WebhookEvent",

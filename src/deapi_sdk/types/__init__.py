@@ -45,6 +45,7 @@ from deapi_sdk.types.video import (
     VideoEvent,
     parse_video_description,
 )
+from deapi_sdk.types.web import WebPage, WebResults, WebSearchMode
 from deapi_sdk.types.websocket import WebSocketConfig, WebSocketConnection
 
 __all__ = [
@@ -95,6 +96,9 @@ __all__ = [
     "UsageReport",
     "VideoDescription",
     "VideoEvent",
+    "WebPage",
+    "WebResults",
+    "WebSearchMode",
     "WebSocketConfig",
     "WebSocketConnection",
     "parse_video_description",

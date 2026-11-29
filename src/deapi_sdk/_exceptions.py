@@ -81,6 +81,39 @@ class NotFoundError(DeapiError):
     """404 — Resource not found."""
 
 
+class WebSearchUnavailableError(NotFoundError):
+    """404 from a web search or web contents endpoint: web search is not available for this account.
+
+    Web search and contents are in limited availability; accounts without access get a 404.
+    """
+
+
+class ModelRetiredError(DeapiError):
+    """410 ``model_retired`` — the requested model has been retired.
+
+    Raised for a 410 whose ``code`` is ``model_retired`` (or whose body has ``retired_at``); any
+    other 410 stays a plain ``DeapiError``.
+
+    ``message`` is the API's notice (it names the replacement when there is one);
+    ``retired_at`` (ISO date) and ``replacement`` (model slug) are taken from the response
+    when present. Nothing was charged and no job was created.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = 410,
+        body: dict | None = None,  # type: ignore[type-arg]
+        code: str | None = None,
+        retired_at: str | None = None,
+        replacement: str | None = None,
+    ) -> None:
+        super().__init__(message, status_code=status_code, body=body, code=code)
+        self.retired_at = retired_at
+        self.replacement = replacement
+
+
 class PayloadTooLargeError(DeapiError):
     """413 — Uploaded payload exceeds the size limit."""
 

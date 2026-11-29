@@ -21,6 +21,7 @@ from deapi_sdk._exceptions import (
     InsufficientPermissionsError,
     IpNotAllowedError,
     KeyLimitExceededError,
+    ModelRetiredError,
     NetworkError,
     NotFoundError,
     PayloadTooLargeError,
@@ -164,6 +165,16 @@ class BaseClient:
 
         if status == 404:
             raise NotFoundError(message, **kwargs)
+
+        if status == 410 and (code == "model_retired" or "retired_at" in body):
+            retired_at = body.get("retired_at")
+            replacement = body.get("replacement")
+            raise ModelRetiredError(
+                message,
+                **kwargs,
+                retired_at=retired_at if isinstance(retired_at, str) else None,
+                replacement=replacement if isinstance(replacement, str) else None,
+            )
 
         if status == 413:
             raise PayloadTooLargeError(message, **kwargs)

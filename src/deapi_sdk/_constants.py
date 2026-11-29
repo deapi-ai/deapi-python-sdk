@@ -43,6 +43,11 @@ ENDPOINTS: dict[str, str] = {
     # Image-to-text (OCR)
     "img2txt": "images/ocr",
     "img2txt_price": "images/ocr/price",
+    # Web search and contents (synchronous; bare responses, no `data` wrapper)
+    "web_search": "web/search",
+    "web_search_price": "web/search/price",
+    "web_contents": "web/contents",
+    "web_contents_price": "web/contents/price",
     # Prompts (one prompt booster endpoint, selected by `type`)
     "prompts_enhance": "prompts/enhancements",
     "prompts_enhance_price": "prompts/enhancements/price",

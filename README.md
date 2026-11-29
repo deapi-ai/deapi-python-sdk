@@ -16,6 +16,7 @@ Generate images, videos, audio, transcriptions, embeddings, and more — all thr
 - **Audio** — text-to-speech (with voice cloning), text-to-music (with a style reference)
 - **Transcription** — URLs and file uploads, plain-text or structured JSON transcripts; fast transcription of short audio clips (no job to poll)
 - **Chat (LLMs)** — OpenAI-compatible chat completions with streaming, reasoning and per-request cost
+- **Web search and contents** — ranked results or page text, excerpts and summaries, in the response
 - **Embeddings, OCR, prompt enhancement**
 - **Account and keys** — balance, usage, payments, API-key management (ADMIN keys)
 - **Sync + Async** — both `DeapiClient` and `AsyncDeapiClient`
@@ -232,6 +233,10 @@ job = client.audio.compose(
 )
 ```
 
+Text-to-music is billed by the length actually generated: `compose_price()` quotes the requested
+`duration`, and a song that ends early is charged less (never more). The final charge is on the
+finished job: `job.wait().price_amount`.
+
 ### Transcription
 
 ```python
@@ -353,6 +358,38 @@ job = client.embeddings.create(
 job = client.ocr.extract(image=Path("scan.png"), model="LightOnOcr_3_4B_Q8", return_result_in_response=True)
 ```
 
+### Web Search and Contents
+
+Search the web, or read known pages, and get the results in the response: no job, no polling.
+Web search and contents are in limited availability; accounts without access get a 404 (raised as `WebSearchUnavailableError`, a `NotFoundError`).
+
+```python
+results = client.web.search(
+    query="FLUX.2 image model release",
+    mode="balanced",                  # or "quick" (faster, cheaper; no summary / freshness_hours)
+    limit=5,
+    only_domains=["bfl.ai"],          # also skip_domains, published_after/before, country, goal
+    text=2000,                        # clean page text, up to 2000 characters (True = API default)
+    excerpts=True,                    # most relevant passages
+    summary="What is new?",           # AI summary per result, focused on a question
+)
+print(results.cost)                   # USD charged for this call
+for page in results.results:
+    print(page.url, page.title, page.published_at, page.summary)
+
+pages = client.web.contents(urls=["https://deapi.ai", "https://deapi.ai/missing"], text=True)
+for page in pages.results:
+    print(page.url, page.status, (page.text or "")[:80])    # pages that are not "ok" are not charged
+
+quote = client.web.search_price(query="FLUX.2", mode="quick")         # free
+quote = client.web.contents_price(urls=["https://deapi.ai"], text=True)
+```
+
+`contents()` needs at least one of `text`, `excerpts` or `summary` (each is billed per page read).
+A call that fails is not charged. Like other POSTs, a web call is retried after a 429 (a refused
+call is not charged) and never resent after a timeout or a 5xx. See the
+[web search docs](https://docs.deapi.ai/api/v2/web/search.md) for limits and pricing.
+
 ### Prompt Enhancement
 
 Prompt methods return results immediately (no job polling):
@@ -378,6 +415,9 @@ not part of the quote.
 ```python
 price = client.images.generate_price(prompt="a cat in space", model="Flux1schnell", width=1024, height=1024)
 print(f"Cost: ${price.price}")
+
+result = job.wait()
+print(result.price_amount, result.price_is_estimated)   # what the finished job was charged
 ```
 
 ### Account, Keys and Balance
@@ -532,6 +572,8 @@ DeapiError
 │   ├── InsufficientPermissionsError 403  insufficient_permissions (API key on an ADMIN endpoint)
 │   └── AccountSuspendedError        403  no code
 ├── NotFoundError                    404
+│   └── WebSearchUnavailableError    404  from client.web: web search is not available for this account
+├── ModelRetiredError                410  model_retired (retired_at, replacement); other 410s: DeapiError
 ├── PayloadTooLargeError             413
 ├── ValidationError                  422  .errors = {"field": ["message", ...]}
 │   ├── InsufficientBalanceError     422  insufficient_balance: the ACCOUNT is out of credit
@@ -575,6 +617,9 @@ Existing `except AccountSuspendedError` and `except ValidationError` handlers ke
 `SyncTranscriptionUnavailableError` when the account cannot use synchronous transcription (a 404,
 or a 422 on `model`). It is also a `NotFoundError` or a `ValidationError`, so those handlers still
 catch it.
+
+A request that names a retired model gets `ModelRetiredError` (HTTP 410) before any job is created:
+`message` is the API's notice, `replacement` the model to use instead (when there is one).
 
 **Retries** (up to `max_retries`):
 
@@ -639,8 +684,9 @@ async def handle_webhook(request: Request):
   `PROCESSING_FAILED`), `retryable` and `refunded`. Failed jobs are reliably announced only by webhook
   (and the job status endpoint), not over the real-time WebSocket.
 - `job.completed` and `job.failed` carry `price` (`JobPrice`: `amount`, `is_estimated`). On completion it
-  may still be an estimate; for a failed job's final amount and refund state read
-  `client.jobs.status(request_id)`.
+  may still be an estimate.
+- A refund is booked before `job.failed` is sent, so its `refunded` reports it (`refunded=False` can also
+  mean the job was never charged). `client.jobs.status(request_id)` remains the authoritative record.
 
 ## Upgrading to 0.5.0
 

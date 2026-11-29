@@ -11,6 +11,7 @@ from deapi_sdk.resources.ocr import OCR, AsyncOCR
 from deapi_sdk.resources.prompts import AsyncPrompts, Prompts
 from deapi_sdk.resources.transcription import AsyncTranscription, Transcription
 from deapi_sdk.resources.video import AsyncVideo, Video
+from deapi_sdk.resources.web import AsyncWeb, Web
 
 __all__ = [
     "OCR",
@@ -26,6 +27,7 @@ __all__ = [
     "AsyncPrompts",
     "AsyncTranscription",
     "AsyncVideo",
+    "AsyncWeb",
     "Audio",
     "Chat",
     "Embeddings",
@@ -35,4 +37,5 @@ __all__ = [
     "Prompts",
     "Transcription",
     "Video",
+    "Web",
 ]

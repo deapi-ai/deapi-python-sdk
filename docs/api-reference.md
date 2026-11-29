@@ -14,6 +14,7 @@ Install: `pip install deapi-sdk` (`pip install deapi` is an unrelated package).
 - [Resource: video](#resource-video)
 - [Resource: transcription](#resource-transcription)
 - [Resource: chat](#resource-chat)
+- [Resource: web](#resource-web)
 - [Resource: embeddings](#resource-embeddings)
 - [Resource: ocr](#resource-ocr)
 - [Resource: prompts](#resource-prompts)
@@ -63,7 +64,7 @@ account and key-management endpoints.
 | `client.websocket_config()` | `WebSocketConfig` | Realtime WebSocket parameters of the account (`GET /websocket`, any key) |
 | `client.close()` | `None` | Close the HTTP connection |
 
-**Resources:** `images`, `audio`, `video`, `transcription`, `chat`, `embeddings`, `ocr`, `prompts`,
+**Resources:** `images`, `audio`, `video`, `transcription`, `chat`, `web`, `embeddings`, `ocr`, `prompts`,
 `models`, `jobs`, `account` and `keys`.
 
 ```python
@@ -228,7 +229,9 @@ job = client.audio.compose(
 ```
 
 `compose_price()`: `model`, `duration`, and optionally `inference_steps`, `guidance_scale`,
-`caption`, `lyrics`, `bpm`, `keyscale`, `timesignature`, `vocal_language`.
+`caption`, `lyrics`, `bpm`, `keyscale`, `timesignature`, `vocal_language`. It quotes the requested
+`duration`; the job is billed by the length actually generated, so a song that ends early costs less
+than the quote (never more). Read the final charge from the finished job (`JobResult.price_amount`).
 
 ---
 
@@ -547,6 +550,65 @@ The official `openai` package also works against `https://oai.deapi.ai/v1` with 
 
 ---
 
+## Resource: web
+
+Web search and page contents, returned in the response (no job, no polling). Web search and contents are in limited availability; accounts without access get a 404,
+raised as `WebSearchUnavailableError` (a `NotFoundError`).
+
+```python
+results = client.web.search(
+    *,
+    query: str,
+    goal: str | None = None,                    # what the results are for (ranking only)
+    mode: "quick" | "balanced" | None = None,   # API default "balanced"; quick: no summary / freshness_hours
+    limit: int | None = None,                   # API default 10
+    only_domains: Sequence[str] | None = None,
+    skip_domains: Sequence[str] | None = None,
+    published_after: str | date | datetime | None = None,
+    published_before: str | date | datetime | None = None,
+    country: str | None = None,                 # ISO 3166-1 alpha-2; a ranking preference
+    text: bool | int | dict | None = None,      # True, a max_length, or {"max_length": N}
+    excerpts: bool | str | dict | None = None,  # True, a query, or {"query": "..."}
+    summary: bool | str | dict | None = None,   # True, a query, or {"query": "..."} (balanced only)
+    freshness_hours: int | None = None,         # re-fetch copies older than this; 0 = live
+) -> WebResults
+
+results = client.web.contents(
+    *,
+    urls: Sequence[str],                        # http(s), no duplicates
+    text=None, excerpts=None, summary=None,     # at least one (ValueError otherwise); same forms as above
+    freshness_hours: int | None = None,
+) -> WebResults
+
+client.web.search_price(...same as search...) -> PriceResult      # free
+client.web.contents_price(...same as contents...) -> PriceResult  # assumes every page can be read
+```
+
+For `search()`, `text` / `excerpts` / `summary` / `freshness_hours` are sent as the API's `include`.
+
+```python
+class WebResults(BaseModel):          # extra fields allowed
+    request_id: str                   # identifies the call (usage report, support)
+    cost: float                       # USD charged; 0 when not charged
+    results: list[WebPage]
+
+class WebPage(BaseModel):             # fields a page does not provide are None
+    url: str
+    status: str | None                # contents: ok | not_found | target_error | timeout | blocked
+                                      #           | unsupported_url | unknown (not-ok pages are not charged)
+    title, published_at, author, image, favicon: str | None
+    text: str | None; excerpts: list[str] | None; summary: str | None
+    ok: bool                          # property: status is None or "ok"
+```
+
+A failed call is not charged. Retries follow the POST policy: a 429 is retried (a refused call is not
+charged), a timeout or a 5xx is never resent. Errors: 404 `WebSearchUnavailableError`, 422 `ValidationError` (`code`
+`content_rejected` for a query refused by the content policy) or `InsufficientBalanceError`, 429
+`RateLimitError` (`code` `concurrency_limited`: too many web calls in progress), 503 `ServerError`
+(`code` `capacity` | `timeout` | `unavailable` | `upstream_error`).
+
+---
+
 ## Resource: embeddings
 
 ```python
@@ -800,6 +862,8 @@ class JobResult(BaseModel):
     metadata: dict | None
     prompt_boosted: bool | None
     prompt_boost: PromptBoost | None
+    price_amount: float | None              # property: price.amount (or a bare number); the final charge once done
+    price_is_estimated: bool | None         # property: price.is_estimated
 
 class JobStatusEvent(BaseModel):            # realtime status event
     request_id: str
@@ -854,6 +918,8 @@ DeapiError                              # .message  .status_code  .body  .code
 │   ├── InsufficientPermissionsError    # 403  insufficient_permissions
 │   └── AccountSuspendedError           # 403  without a code
 ├── NotFoundError                       # 404
+│   └── WebSearchUnavailableError       # 404 from client.web (no access to web search)
+├── ModelRetiredError                   # 410  model_retired; .retired_at  .replacement (other 410s: DeapiError)
 ├── PayloadTooLargeError                # 413
 ├── ValidationError                     # 422  .errors
 │   ├── InsufficientBalanceError        # 422  insufficient_balance - the ACCOUNT is out of credit
@@ -877,6 +943,10 @@ Specific attributes:
 ```python
 class ValidationError(DeapiError):
     errors: dict[str, list[str]]        # {"field": ["message", ...]}
+
+class ModelRetiredError(DeapiError):
+    retired_at: str | None              # ISO date
+    replacement: str | None             # model slug to use instead, when there is one
 
 class KeyLimitExceededError(PaymentRequiredError):
     limit: float | None; used: float | None; remaining: float | None
@@ -971,12 +1041,13 @@ class WebhookEventData(BaseModel):     # unknown extra fields are kept (model_ex
     completed_at: str | None            # job.completed
     result_url: str | None              # job.completed
     processing_time_ms: int | None      # job.completed
-    price: JobPrice | None              # job.completed, job.failed (on failure: read jobs.status for the final amount)
+    price: JobPrice | None              # job.completed, job.failed (on failure: the charge before the refund)
     failed_at: str | None               # job.failed
     error_code: str | None              # job.failed: WORKER_TIMEOUT | WORKER_ERROR | PROCESSING_ERROR
     error_reason: str | None            # job.failed: open list, e.g. SOURCE_PRIVATE, TIMEOUT
     retryable: bool | None              # job.failed: resubmitting the same request could succeed
-    refunded: bool | None               # job.failed: the upfront charge was returned
+    refunded: bool | None               # job.failed: the charge was returned (booked before the webhook is sent;
+                                        # False can also mean it was never charged). jobs.status is authoritative.
 ```
 
 `construct_event()` rejects bad signatures and timestamps outside `tolerance`, but an identical

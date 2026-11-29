@@ -36,6 +36,21 @@ Versions follow [Semantic Versioning](https://semver.org/) (pre-1.0: minor versi
 - Errors in the OpenAI shape (`{"error": {...}}`) map to the SDK's exceptions; a 400 is a
   `ValidationError` and a 429 `insufficient_quota` an `InsufficientBalanceError` (not retried).
 - Example `examples/chat.py`.
+- `client.web.search()` and `client.web.contents()` (sync and async clients), with `search_price()`
+  and `contents_price()`: web search and page contents returned in the response as `WebResults`
+  (`request_id`, `cost`, `results` of `WebPage`). Web search and contents are in limited availability; accounts without access get a 404,
+  raised as `WebSearchUnavailableError` (a `NotFoundError`). Like other POSTs, a web call is
+  retried after a 429 and never resent after a timeout or a 5xx.
+- `ModelRetiredError` (HTTP 410 `model_retired`): a request named a retired model. Keeps the API's
+  message and exposes `retired_at` and `replacement`. Any other 410 stays a `DeapiError`.
+- `JobResult.price_amount` and `JobResult.price_is_estimated`: the charge of a job, read from `price`.
+
+### Changed
+
+- Text-to-music is billed by the length actually generated: `compose_price()` is documented as a
+  quote for the requested duration; the finished job carries the final charge.
+- Webhooks: a refund is now booked before `job.failed` is sent, so its `refunded` reports it; the
+  docs and `WebhookEventData` docstring say so.
 
 ## [0.6.1] - 2026-11-19
 
