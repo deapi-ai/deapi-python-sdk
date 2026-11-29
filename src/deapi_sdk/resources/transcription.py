@@ -4,11 +4,16 @@ from typing import Any
 
 from deapi_sdk._client import AsyncHTTPClient, SyncHTTPClient
 from deapi_sdk._download import adownload_text, download_text
+from deapi_sdk._exceptions import NotFoundError, ValidationError, sync_transcription_unavailable
 from deapi_sdk._files import FileInput, normalize_file
 from deapi_sdk._payload import drop_none, form_bool, webhook_fields
 from deapi_sdk._polling import AsyncJob, Job
 from deapi_sdk.transcript import Transcript, parse_transcript
 from deapi_sdk.types.common import JobResult, PriceResult
+from deapi_sdk.types.transcription import SyncTranscriptionResult
+
+# The model used by ``transcribe_sync()`` unless another is passed.
+SYNC_TRANSCRIPTION_MODEL = "FluidSpeechPro"
 
 
 def _transcription_fields(
@@ -102,6 +107,52 @@ def _build_price(
     if source_url is not None:
         fields["source_url"] = source_url
     return {"json": fields}
+
+
+def _build_sync(
+    *,
+    source_file: FileInput,
+    model: str,
+    include_ts: bool | None,
+    ts_level: str | None,
+) -> dict[str, Any]:
+    """Multipart ``post()`` arguments for the synchronous endpoint (always a file upload)."""
+    if source_file is None:
+        raise ValueError("'source_file' is required.")
+    if include_ts is None and ts_level:
+        include_ts = True
+    fields = drop_none({"model": model, "include_ts": include_ts, "ts_level": ts_level})
+    return {"data": _form(fields), "files": [("source_file", normalize_file(source_file, "source_file"))]}
+
+
+def _build_sync_price(
+    *,
+    model: str,
+    source_file: FileInput | None,
+    duration_seconds: float | None,
+) -> dict[str, Any]:
+    """Multipart ``post()`` arguments for the synchronous price endpoint.
+
+    The endpoint expects ``multipart/form-data``, so a duration-only quote sends its text fields
+    as ``(None, value)`` parts in ``files=`` (httpx would otherwise form-encode them).
+    """
+    if source_file is not None and duration_seconds is not None:
+        raise ValueError("Provide either 'source_file' or 'duration_seconds', not both.")
+    if source_file is None and duration_seconds is None:
+        raise ValueError("Either 'source_file' or 'duration_seconds' is required.")
+    parts: list[tuple[str, Any]] = [("model", (None, model))]
+    if source_file is not None:
+        parts.append(("source_file", normalize_file(source_file, "source_file")))
+    else:
+        parts.append(("duration_seconds", (None, str(duration_seconds))))
+    return {"files": parts}
+
+
+def _raise_unavailable(exc: NotFoundError | ValidationError) -> None:
+    """Re-raise a 404 / 422-on-model as ``SyncTranscriptionUnavailableError``; otherwise return."""
+    unavailable = sync_transcription_unavailable(exc)
+    if unavailable is not None:
+        raise unavailable from exc
 
 
 def _pick_result_source(result: JobResult, alt_format: str | None) -> tuple[str | None, str | None]:
@@ -209,6 +260,62 @@ class Transcription:
         resp = self._client.post(self._client._resolve_endpoint("transcribe_price"), **kwargs)
         return PriceResult.model_validate(resp.get("data", resp))
 
+    def transcribe_sync(
+        self,
+        *,
+        source_file: FileInput,
+        model: str = SYNC_TRANSCRIPTION_MODEL,
+        include_ts: bool | None = None,
+        ts_level: str | None = None,
+    ) -> SyncTranscriptionResult:
+        """Transcribe a short audio file and return the transcript in the same call (no job).
+
+        For clips up to 60 seconds and 16 MiB when you need the text right away (voice notes,
+        commands); use ``create()`` for longer audio. The language is detected and returned.
+
+        Synchronous transcription is in limited availability; accounts without access get a 404
+        or a 422 on ``model``, raised as ``SyncTranscriptionUnavailableError``.
+
+        Args:
+            source_file: Audio file (``Path``, ``bytes`` or a binary file object): mp3, wav, ogg,
+                flac, aac, m4a/mp4 or webm. A longer clip is rejected with a ``ValidationError``
+                on ``source_file``.
+            model: Synchronous transcription model.
+            include_ts: Return timed ``segments``. Implied when ``ts_level`` is set.
+            ts_level: ``segment`` (the default with timestamps) or ``word`` (segments with ``words``).
+
+        Raises:
+            SyncTranscriptionUnavailableError: The account cannot use synchronous transcription.
+            ValidationError: Bad file (too long, too large, unsupported type) or other bad input.
+            InsufficientBalanceError: Not enough credit.
+        """
+        kwargs = _build_sync(source_file=source_file, model=model, include_ts=include_ts, ts_level=ts_level)
+        try:
+            resp = self._client.post(self._client._resolve_endpoint("transcribe_sync"), **kwargs)
+        except (NotFoundError, ValidationError) as exc:
+            _raise_unavailable(exc)
+            raise
+        return SyncTranscriptionResult.model_validate(resp.get("data", resp))
+
+    def transcribe_sync_price(
+        self,
+        *,
+        model: str = SYNC_TRANSCRIPTION_MODEL,
+        source_file: FileInput | None = None,
+        duration_seconds: float | None = None,
+    ) -> PriceResult:
+        """Quote a synchronous transcription from the file or from ``duration_seconds`` (not both).
+
+        Billed per second of audio. Raises ``SyncTranscriptionUnavailableError`` like ``transcribe_sync()``.
+        """
+        kwargs = _build_sync_price(model=model, source_file=source_file, duration_seconds=duration_seconds)
+        try:
+            resp = self._client.post(self._client._resolve_endpoint("transcribe_sync_price"), **kwargs)
+        except (NotFoundError, ValidationError) as exc:
+            _raise_unavailable(exc)
+            raise
+        return PriceResult.model_validate(resp.get("data", resp))
+
     def get_transcript(
         self,
         result: JobResult,
@@ -289,6 +396,39 @@ class AsyncTranscription:
             platform=platform, duration_seconds=duration_seconds,
         )
         resp = await self._client.post(self._client._resolve_endpoint("transcribe_price"), **kwargs)
+        return PriceResult.model_validate(resp.get("data", resp))
+
+    async def transcribe_sync(
+        self,
+        *,
+        source_file: FileInput,
+        model: str = SYNC_TRANSCRIPTION_MODEL,
+        include_ts: bool | None = None,
+        ts_level: str | None = None,
+    ) -> SyncTranscriptionResult:
+        """Transcribe a short audio file in one call. See ``Transcription.transcribe_sync``."""
+        kwargs = _build_sync(source_file=source_file, model=model, include_ts=include_ts, ts_level=ts_level)
+        try:
+            resp = await self._client.post(self._client._resolve_endpoint("transcribe_sync"), **kwargs)
+        except (NotFoundError, ValidationError) as exc:
+            _raise_unavailable(exc)
+            raise
+        return SyncTranscriptionResult.model_validate(resp.get("data", resp))
+
+    async def transcribe_sync_price(
+        self,
+        *,
+        model: str = SYNC_TRANSCRIPTION_MODEL,
+        source_file: FileInput | None = None,
+        duration_seconds: float | None = None,
+    ) -> PriceResult:
+        """Quote a synchronous transcription. See ``Transcription.transcribe_sync_price``."""
+        kwargs = _build_sync_price(model=model, source_file=source_file, duration_seconds=duration_seconds)
+        try:
+            resp = await self._client.post(self._client._resolve_endpoint("transcribe_sync_price"), **kwargs)
+        except (NotFoundError, ValidationError) as exc:
+            _raise_unavailable(exc)
+            raise
         return PriceResult.model_validate(resp.get("data", resp))
 
     async def get_transcript(

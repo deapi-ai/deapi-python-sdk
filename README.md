@@ -14,7 +14,7 @@ Generate images, videos, audio, transcriptions, embeddings, and more — all thr
 - **Video generation** — text-to-video, image-to-video (keyframes or reference images/videos/audio), audio-to-video, upscale
 - **Video description** — timestamped events and scenes of a video
 - **Audio** — text-to-speech (with voice cloning), text-to-music (with a style reference)
-- **Transcription** — URLs and file uploads, plain-text or structured JSON transcripts
+- **Transcription** — URLs and file uploads, plain-text or structured JSON transcripts; synchronous transcription of short clips (no job to poll)
 - **Embeddings, OCR, prompt enhancement**
 - **Account and keys** — balance, usage, payments, API-key management (ADMIN keys)
 - **Sync + Async** — both `DeapiClient` and `AsyncDeapiClient`
@@ -256,6 +256,31 @@ return plain text with timestamps inline. `client.transcription.get_transcript(r
 `deapi_sdk.parse_transcript(raw)`) handles both and returns a `Transcript` whose `format` is `"json"` or
 `"text"` (`segments` is empty for text). Result URLs are downloaded without your API key.
 
+#### Synchronous transcription (short clips)
+
+For audio up to 60 seconds and 16 MiB, `transcribe_sync()` returns the transcript in the same call:
+no job, no polling, no webhook. Use it when you need the text right away (voice notes, commands)
+and `create()` for longer audio. The language is detected and returned.
+
+```python
+from pathlib import Path
+
+result = client.transcription.transcribe_sync(
+    source_file=Path("voice-note.webm"),   # mp3, wav, ogg, flac, aac, m4a/mp4, webm
+    ts_level="word",                       # optional: segment | word (implies timestamps)
+)                                          # model defaults to "FluidSpeechPro"
+print(result.language, result.transcription)
+print(result.duration, result.price)       # seconds of audio, USD charged
+for seg in result.segments or []:          # only with timestamps
+    print(seg.start, seg.end, seg.text, [w.word for w in seg.words or []])
+
+quote = client.transcription.transcribe_sync_price(duration_seconds=30)   # or source_file=...
+```
+
+Synchronous transcription is in limited availability; accounts without access get a 404 or a 422
+on `model`. Both are raised as `SyncTranscriptionUnavailableError` (also a `NotFoundError` /
+`ValidationError`). A clip longer than 60 seconds is a `ValidationError` on `source_file`.
+
 ### Embeddings and OCR
 
 ```python
@@ -488,6 +513,11 @@ except DeapiError as e:
 
 Existing `except AccountSuspendedError` and `except ValidationError` handlers keep working.
 
+`transcription.transcribe_sync()` and `transcribe_sync_price()` raise
+`SyncTranscriptionUnavailableError` when the account cannot use synchronous transcription (a 404,
+or a 422 on `model`). It is also a `NotFoundError` or a `ValidationError`, so those handlers still
+catch it.
+
 **Retries** (up to `max_retries`):
 
 - `GET` requests are retried on 429, 5xx and network errors.
@@ -591,6 +621,7 @@ The [`examples/`](https://github.com/deapi-ai/deapi-python-sdk/tree/main/example
 | [`basic_image.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/basic_image.py) | Image generation, transformation, upscale |
 | [`async_batch.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/async_batch.py) | Concurrent async job submission |
 | [`transcription.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/transcription.py) | Transcription with JSON and plain-text transcripts |
+| [`transcription_sync.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/transcription_sync.py) | Synchronous transcription of a short clip (no job) |
 | [`tts_and_audio.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/tts_and_audio.py) | Text-to-speech and music generation |
 | [`video_generation.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/video_generation.py) | Text-to-video and image-to-video |
 | [`realtime_status.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/realtime_status.py) | Live job progress over WebSocket |

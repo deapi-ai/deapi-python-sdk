@@ -19,7 +19,7 @@ from deapi_sdk.types.images import Img2ImgParams, LoraWeight, Text2ImageParams
 from deapi_sdk.types.keys import ApiKey, ApiKeyCreated, ApiKeysPage
 from deapi_sdk.types.ocr import Img2TextParams
 from deapi_sdk.types.prompts import EnhancePromptResult
-from deapi_sdk.types.transcription import TranscribeParams
+from deapi_sdk.types.transcription import SyncTranscriptionResult, TranscribeParams
 from deapi_sdk.types.video import (
     Aud2VideoParams,
     Img2VideoParams,
@@ -53,6 +53,7 @@ __all__ = [
     "PaymentsPage",
     "PriceResult",
     "PromptBoost",
+    "SyncTranscriptionResult",
     "Text2AudioParams",
     "Text2EmbeddingParams",
     "Text2ImageParams",

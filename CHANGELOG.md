@@ -3,6 +3,20 @@
 All notable changes to this project are documented in this file.
 Versions follow [Semantic Versioning](https://semver.org/) (pre-1.0: minor versions may contain breaking changes).
 
+## Unreleased
+
+### Added
+
+- `client.transcription.transcribe_sync()` (sync and async clients): synchronous transcription of
+  short audio files (up to 60 seconds). The transcript comes back in the response as the new
+  `SyncTranscriptionResult` (`transcription`, `language`, `duration`, `price`, optional `segments`
+  with `words`); there is no job to poll. `transcribe_sync_price()` quotes it from the file or from
+  `duration_seconds`. The model defaults to `FluidSpeechPro`.
+- `SyncTranscriptionUnavailableError`: synchronous transcription is in limited availability;
+  accounts without access get a 404 or a 422 on `model`, raised as this error. It is also a
+  `NotFoundError` or a `ValidationError`, so existing handlers keep catching it.
+- Example `examples/transcription_sync.py`.
+
 ## [0.6.1] - 2026-11-19
 
 ### Added

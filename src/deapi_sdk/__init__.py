@@ -27,6 +27,7 @@ from deapi_sdk._exceptions import (
     RateLimitError,
     RealtimeError,
     ServerError,
+    SyncTranscriptionUnavailableError,
     ValidationError,
 )
 from deapi_sdk._polling import AsyncJob, AsyncJobs, Job, Jobs
@@ -50,6 +51,7 @@ from deapi_sdk.types.common import (
     ModelsResponse,
     PriceResult,
 )
+from deapi_sdk.types.transcription import SyncTranscriptionResult
 from deapi_sdk.types.video import VideoDescription, VideoEvent, parse_video_description
 from deapi_sdk.types.websocket import WebSocketConfig, WebSocketConnection
 from deapi_sdk.webhook import (
@@ -370,6 +372,7 @@ __all__ = [
     "WebSocketConfig",
     "WebSocketConnection",
     # Results
+    "SyncTranscriptionResult",
     "Transcript",
     "TranscriptSegment",
     "TranscriptWord",
@@ -396,6 +399,7 @@ __all__ = [
     "RateLimitError",
     "RealtimeError",
     "ServerError",
+    "SyncTranscriptionUnavailableError",
     "ValidationError",
     # Webhook
     "InvalidSignatureError",

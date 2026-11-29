@@ -120,6 +120,41 @@ class ActiveKeyLimitReachedError(ValidationError):
     """422 ``active_key_limit_reached`` — would exceed the maximum number of active API keys."""
 
 
+class SyncTranscriptionUnavailableError(DeapiError):
+    """Synchronous transcription is not available for this account.
+
+    Raised by ``transcription.transcribe_sync()`` and ``transcribe_sync_price()`` for a 404, or for a
+    422 that rejects ``model``. Every instance is also a ``NotFoundError`` (404) or a
+    ``ValidationError`` (422, with ``errors["model"]``), so handlers for those keep working.
+    Use ``transcription.create()`` (asynchronous jobs) instead.
+    """
+
+
+class _SyncTranscriptionNotFoundError(SyncTranscriptionUnavailableError, NotFoundError):
+    """404 from a synchronous transcription endpoint."""
+
+
+class _SyncTranscriptionModelError(SyncTranscriptionUnavailableError, ValidationError):
+    """422 on ``model`` from a synchronous transcription endpoint."""
+
+
+def sync_transcription_unavailable(exc: DeapiError) -> SyncTranscriptionUnavailableError | None:
+    """Return the ``SyncTranscriptionUnavailableError`` for ``exc``, or None if it is another error.
+
+    A 404 (``NotFoundError``) or a 422 whose ``errors`` name ``model`` means the account cannot use
+    synchronous transcription. Other 422s (the file, the balance) are left as they are.
+    """
+    kwargs: dict[str, Any] = {"status_code": exc.status_code, "body": exc.body, "code": exc.code}
+    if isinstance(exc, NotFoundError):
+        return _SyncTranscriptionNotFoundError(exc.message, **kwargs)
+    if (
+        type(exc) is ValidationError  # not InsufficientBalanceError etc.
+        and "model" in exc.errors
+    ):
+        return _SyncTranscriptionModelError(exc.message, **kwargs, errors=exc.errors)
+    return None
+
+
 class RateLimitError(DeapiError):
     """429 — Rate limited."""
 

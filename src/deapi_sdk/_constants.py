@@ -34,6 +34,9 @@ ENDPOINTS: dict[str, str] = {
     # Transcription (one endpoint for audio and video, URL or file)
     "transcribe": "audio/transcriptions",
     "transcribe_price": "audio/transcriptions/price",
+    # Synchronous transcription of short audio files (no job: the transcript is in the response)
+    "transcribe_sync": "audio/transcriptions/sync",
+    "transcribe_sync_price": "audio/transcriptions/sync/price",
     # Embeddings
     "txt2embedding": "embeddings",
     "txt2embedding_price": "embeddings/price",

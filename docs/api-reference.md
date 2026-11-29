@@ -365,6 +365,47 @@ job = client.transcription.create(
 source). Pass the same `ts_level` / `diarize` / `lang` / `include_metadata` as the job, otherwise
 the quote is lower than the charge.
 
+### `transcribe_sync()` / `transcribe_sync_price()`
+
+Synchronous transcription of a short audio file: the transcript is in the response, there is no
+job to poll. For clips up to 60 seconds and 16 MiB; use `create()` for longer audio.
+
+```python
+result = client.transcription.transcribe_sync(
+    *,
+    source_file: FileInput,                     # audio: aac, mpeg, mp4/m4a, ogg, wav, webm, flac
+    model: str = "FluidSpeechPro",
+    include_ts: bool | None = None,             # implied by ts_level
+    ts_level: str | None = None,                # "segment" (default with timestamps) | "word"
+) -> SyncTranscriptionResult
+
+price = client.transcription.transcribe_sync_price(
+    *,
+    model: str = "FluidSpeechPro",
+    source_file: FileInput | None = None,       # exactly one of source_file / duration_seconds
+    duration_seconds: float | None = None,
+) -> PriceResult
+```
+
+There is no language parameter: the language is detected and returned. Billed per second of audio.
+
+```python
+class SyncTranscriptionResult(BaseModel):
+    request_id: str
+    transcription: str
+    duration: float | None                # seconds of audio (the billing unit)
+    language: str | None                  # detected language, e.g. "en"
+    price: float | None                   # USD charged
+    ts_level: str | None                  # only with timestamps
+    segments: list[TranscriptSegment] | None   # only with timestamps; words only at ts_level="word"
+```
+
+Synchronous transcription is in limited availability; accounts without access get a 404 or a 422
+on `model`, raised as `SyncTranscriptionUnavailableError` (also a `NotFoundError` /
+`ValidationError`). Other errors are the usual ones: a clip over 60 seconds or a bad file is a
+`ValidationError` on `source_file`, missing credit an `InsufficientBalanceError`, and the rate
+limit (shared with `create()`) a `RateLimitError`.
+
 ### `get_transcript()`
 
 ```python
@@ -758,6 +799,10 @@ authentication failures during the channel authorization surface as the usual `A
 
 `KeyLimitExceededError` (402) is the **key's** spend limit; `InsufficientBalanceError` (422) means
 the **account** has no credit. They need different fixes (raise the key's limit vs. top up).
+
+`SyncTranscriptionUnavailableError` is raised by `transcription.transcribe_sync()` /
+`transcribe_sync_price()` when the account cannot use synchronous transcription. Each instance is
+also a `NotFoundError` (404) or a `ValidationError` (422 on `model`).
 
 Backward compatibility: `except AccountSuspendedError` (it used to catch every 403) and
 `except ValidationError` (still catches `InsufficientBalanceError`) keep working. Catch
