@@ -3,6 +3,18 @@
 All notable changes to this project are documented in this file.
 Versions follow [Semantic Versioning](https://semver.org/) (pre-1.0: minor versions may contain breaking changes).
 
+## Unreleased
+
+### Fixed
+
+- `client.realtime()` works again where the API does not provide realtime settings: when
+  `GET /websocket` answers 404, `connect()` uses the built-in production WebSocket server and public
+  app key for whatever is missing (production `base_url` only), so only the Client ID is needed
+  (`client_id` or `DEAPI_CLIENT_ID`). Without it, or for another `base_url` without `ws_url` /
+  `app_key`, `connect()` raises `RealtimeError` naming what to set (`status_code` 404). Other HTTP
+  errors from discovery are raised as before; explicit, environment and discovered settings still
+  win. 0.6.0 and 0.6.1 needed `ws_url` and `app_key` set by hand in that case.
+
 ## [0.6.1] - 2026-11-19
 
 ### Added

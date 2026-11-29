@@ -584,9 +584,18 @@ made. Otherwise the SDK fetches the parameters **once at connect time** (`connec
 `await connect()` / `async with`; constructors do no I/O), fills only the missing fields and keeps the
 result for reconnects. When discovery ran, the returned `auth_endpoint` is used to authorize the channel.
 
+When the API does not provide these settings (`GET /websocket` answers 404), the SDK uses the
+built-in production WebSocket server and its public app key for whatever is missing, so only the
+Client ID is needed (`client_id` or `DEAPI_CLIENT_ID`). This applies to the production `base_url`
+only; for another `base_url`, or without a Client ID, `connect()` raises `RealtimeError` naming the
+settings to pass.
+The error has `status_code` 404 and the `NotFoundError` as its `__cause__`. Discovered and explicit
+values always win over the built-in ones.
+
 `client_id` is an opaque string; servers handling many users should pass it per user. Until connect,
 `rt.client_id` is `None` if it was neither passed nor set in the environment. A failed discovery call
-raises the normal API exception (for example `AuthenticationError`); a malformed response, an unsupported
+raises the normal API exception (for example `AuthenticationError`), except a 404 (see above); a
+malformed response, an unsupported
 `connection.protocol` or an unexpected `event` raises `RealtimeError`.
 
 ### `client.websocket_config()`
@@ -847,7 +856,9 @@ it with a TTL longer than `tolerance`) so a retried or replayed delivery is proc
 | `DEAPI_API_VERSION` | `v2` | API version (only `v2` is accepted) |
 | `DEAPI_FILL_MODEL_DEFAULTS` | on | `0` stops the SDK filling unset parameters from model-card defaults |
 | `DEAPI_CLIENT_ID` | *(discovered)* | Client ID for `client.realtime()` when `client_id` is not passed |
-| `DEAPI_WS_URL` | *(discovered)* | WebSocket URL override for `client.realtime()` |
-| `DEAPI_WS_APP_KEY` | *(discovered)* | WebSocket app key override for `client.realtime()` |
+| `DEAPI_WS_URL` | *(discovered, else production)* | WebSocket URL override for `client.realtime()` |
+| `DEAPI_WS_APP_KEY` | *(discovered, else production)* | WebSocket app key override for `client.realtime()` |
 
-Unset realtime values are fetched from `GET /websocket` at connect time.
+Unset realtime values are fetched from `GET /websocket` at connect time. If that answers 404, the
+production WebSocket server and app key fill `ws_url` / `app_key` (production `base_url` only); the
+Client ID must then be set.
