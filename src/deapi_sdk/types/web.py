@@ -23,6 +23,7 @@ class WebPage(BaseModel):
 
     url: str
     status: str | None = None
+    reason: str | None = None  # why a page could not be read, when the API says (e.g. "fetch_failed")
     title: str | None = None
     published_at: str | None = None
     author: str | None = None

@@ -596,6 +596,7 @@ class WebPage(BaseModel):             # fields a page does not provide are None
     url: str
     status: str | None                # contents: ok | not_found | target_error | timeout | blocked
                                       #           | unsupported_url | unknown (not-ok pages are not charged)
+    reason: str | None                # why a page could not be read, when given (e.g. "fetch_failed")
     title, published_at, author, image, favicon: str | None
     text: str | None; excerpts: list[str] | None; summary: str | None
     ok: bool                          # property: status is None or "ok"

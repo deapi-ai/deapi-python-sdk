@@ -50,6 +50,7 @@ CONTENTS_RESPONSE = {
     "results": [
         {"url": "https://example.com", "status": "ok", "title": "Example", "text": "Hello", "summary": "A page"},
         {"url": "https://example.com/missing", "status": "not_found"},
+        {"url": "https://nonexistent.invalid/", "status": "unknown", "reason": "fetch_failed"},
     ],
 }
 
@@ -145,8 +146,9 @@ class TestContents:
             "freshness_hours": 0,
         }
         assert results.cost == 0.0024
-        ok, missing = results.results
+        ok, missing, unknown = results.results
         assert ok.ok and ok.text == "Hello"
+        assert unknown.status == "unknown" and unknown.reason == "fetch_failed" and not unknown.ok
         assert missing.status == "not_found" and not missing.ok and missing.text is None
 
     def test_contents_needs_a_content_type(self, client: DeapiClient) -> None:
