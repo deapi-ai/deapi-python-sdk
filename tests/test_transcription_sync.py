@@ -137,6 +137,20 @@ class TestTranscribeSync:
         assert result.transcription == ""
         assert result.model_extra == {"new_field": 1}
 
+    @respx.mock
+    @pytest.mark.parametrize("data", [{"request_id": "r1"}, {"request_id": "r1", "transcription": ""}])
+    def test_silent_clip_is_empty_string(self, client: DeapiClient, data: dict) -> None:
+        # A clip without speech: an empty transcript, not an error.
+        respx.post(SYNC_URL).mock(return_value=httpx.Response(200, json={"data": data}))
+        assert client.transcription.transcribe_sync(source_file=b"a").transcription == ""
+
+    @respx.mock
+    def test_ts_level_turns_timestamps_on_over_explicit_false(self, client: DeapiClient) -> None:
+        route = respx.post(SYNC_URL).mock(return_value=httpx.Response(200, json=WORD_RESPONSE))
+        client.transcription.transcribe_sync(source_file=b"a", include_ts=False, ts_level="word")
+        fields = _multipart_fields(route.calls.last.request)
+        assert fields["include_ts"] == "1" and fields["ts_level"] == "word"
+
 
 class TestTranscribeSyncErrors:
     @respx.mock

@@ -443,7 +443,7 @@ job = client.transcription.create(
     model: str,
     source_url: str | None = None,              # exactly one of source_url / source_file
     source_file: FileInput | None = None,
-    include_ts: bool | None = None,             # implied by ts_level / diarize
+    include_ts: bool | None = None,             # sent as True when ts_level or diarize is set
     ts_level: str | None = None,                # "segment" | "word" | "char" (per model card timestamp_levels)
     diarize: bool | None = None,                # label speakers (models with supports_diarization)
     lang: str | None = None,                    # ISO code; unset or "auto" = detect
@@ -470,7 +470,7 @@ result = client.transcription.transcribe_sync(
     *,
     source_file: FileInput,                     # short clip: aac, mpeg, mp4/m4a, ogg, wav, webm, flac
     model: str = "FluidSpeechPro",
-    include_ts: bool | None = None,             # implied by ts_level
+    include_ts: bool | None = None,             # sent as True when ts_level is set
     ts_level: str | None = None,                # "segment" (default with timestamps) | "word"
 ) -> SyncTranscriptionResult
 
@@ -675,8 +675,8 @@ For `search()`, `text` / `excerpts` / `summary` / `freshness_hours` are sent as 
 
 ```python
 class WebResults(BaseModel):          # extra fields allowed
-    request_id: str                   # identifies the call (usage report, support)
-    cost: float                       # USD charged; 0 when not charged
+    request_id: str | None            # identifies the call (usage report, support)
+    cost: float | None                # USD charged; 0 when not charged (None when the API leaves it out)
     results: list[WebPage]
 
 class WebPage(BaseModel):             # fields a page does not provide are None

@@ -141,6 +141,29 @@ class TestCreateParams:
         assert json.loads(route.calls.last.request.content)["include_ts"] is False
 
     @respx.mock
+    @pytest.mark.parametrize(
+        "extra", [{"ts_level": "word"}, {"diarize": True}, {"ts_level": "segment", "diarize": True}],
+    )
+    def test_ts_level_or_diarize_turn_timestamps_on(self, client: DeapiClient, extra: dict) -> None:
+        # Without timestamps the API drops ts_level back to segments (and turns them on for diarize
+        # itself), so asking for either sends include_ts=True, also over an explicit False.
+        job = respx.post(f"{V2}/audio/transcriptions").mock(return_value=httpx.Response(200, json=JOB))
+        price = respx.post(f"{V2}/audio/transcriptions/price").mock(return_value=httpx.Response(200, json=PRICE))
+        for include_ts in (None, False):
+            client.transcription.create(model="m", source_url="https://x.test/a", include_ts=include_ts, **extra)
+            client.transcription.create_price(model="m", source_url="https://x.test/a", include_ts=include_ts, **extra)
+            for route in (job, price):
+                assert json.loads(route.calls.last.request.content)["include_ts"] is True
+
+    @respx.mock
+    def test_diarize_false_does_not_turn_timestamps_on(self, client: DeapiClient) -> None:
+        route = respx.post(f"{V2}/audio/transcriptions").mock(return_value=httpx.Response(200, json=JOB))
+        client.transcription.create(model="m", source_url="https://x.test/a", diarize=False)
+        assert json.loads(route.calls.last.request.content) == {
+            "source_url": "https://x.test/a", "model": "m", "diarize": False,
+        }
+
+    @respx.mock
     def test_file_multipart_bools(self, client: DeapiClient) -> None:
         route = respx.post(f"{V2}/audio/transcriptions").mock(return_value=httpx.Response(200, json=JOB))
         client.transcription.create(

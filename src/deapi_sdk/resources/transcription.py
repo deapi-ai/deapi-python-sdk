@@ -39,11 +39,12 @@ def _transcription_fields(
 ) -> dict[str, Any]:
     """Fields shared by the job and price payloads (None values dropped).
 
-    ``ts_level`` and ``diarize`` only mean something with timestamps on (the API
-    drops ``ts_level`` silently without them), so asking for either turns
-    ``include_ts`` on unless the caller set it explicitly.
+    ``ts_level`` and ``diarize`` only mean something with timestamps on: the API
+    turns timestamps on for ``diarize`` itself, and without them silently drops
+    ``ts_level`` back to segments and returns no timestamps. So asking for either
+    sends ``include_ts=True``, also over an explicit ``include_ts=False``.
     """
-    if include_ts is None and (ts_level or diarize):
+    if ts_level or diarize:
         include_ts = True
     return drop_none({
         "model": model,
@@ -131,7 +132,7 @@ def _build_sync(
     """Multipart ``post()`` arguments for the synchronous endpoint (always a file upload)."""
     if source_file is None:
         raise ValueError("'source_file' is required.")
-    if include_ts is None and ts_level:
+    if ts_level:  # a level means nothing without timestamps; asking for one turns them on
         include_ts = True
     fields = drop_none({"model": model, "include_ts": include_ts, "ts_level": ts_level})
     return {"data": _form(fields), "files": [("source_file", normalize_file(source_file, "source_file"))]}
@@ -145,8 +146,9 @@ def _build_sync_price(
 ) -> dict[str, Any]:
     """Multipart ``post()`` arguments for the synchronous price endpoint.
 
-    The endpoint expects ``multipart/form-data``, so a duration-only quote sends its text fields
-    as ``(None, value)`` parts in ``files=`` (httpx would otherwise form-encode them).
+    The endpoint takes ``multipart/form-data``, ``application/x-www-form-urlencoded`` or JSON (a
+    file needs multipart). The SDK sends multipart either way, so a duration-only quote sends its
+    text fields as ``(None, value)`` parts in ``files=`` (httpx would otherwise form-encode them).
     """
     if source_file is not None and duration_seconds is not None:
         raise ValueError("Provide either 'source_file' or 'duration_seconds', not both.")
@@ -240,7 +242,7 @@ class Transcription:
 
         Args:
             model: Model slug, e.g. ``WhisperLargeV3Ct2``.
-            include_ts: Return timestamps. Implied when ``ts_level`` or ``diarize`` is set.
+            include_ts: Return timestamps. Sent as True whenever ``ts_level`` or ``diarize`` is set.
             ts_level: ``segment``, ``word`` or ``char``; only levels the model lists
                 under ``info.limits.timestamp_levels`` are accepted.
             diarize: Label speakers (models with ``supports_diarization``); implies timestamps.
@@ -310,7 +312,7 @@ class Transcription:
             source_file: A short audio clip (``Path``, ``bytes`` or a binary file object): mp3, wav,
                 ogg, flac, aac, m4a/mp4 or webm.
             model: Synchronous transcription model.
-            include_ts: Return timed ``segments``. Implied when ``ts_level`` is set.
+            include_ts: Return timed ``segments``. Sent as True whenever ``ts_level`` is set.
             ts_level: ``segment`` (the default with timestamps) or ``word`` (segments with ``words``).
 
         Raises:
@@ -337,7 +339,8 @@ class Transcription:
         """Price of fast transcription for short audio clips (``transcribe_sync()``).
 
         Quotes from the file or from ``duration_seconds`` (not both); billed per second of audio.
-        For longer audio quote the regular transcription with ``create_price()``. Raises
+        The endpoint takes multipart, urlencoded or JSON bodies; the SDK sends multipart (a file
+        needs it). For longer audio quote the regular transcription with ``create_price()``. Raises
         ``SyncTranscriptionUnavailableError`` like ``transcribe_sync()``. Audio over the API's
         limits (a ``source_file`` or a ``duration_seconds`` that is too long) is a
         ``ValidationError`` with the API's message, followed by a pointer to ``create_price()``.

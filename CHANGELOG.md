@@ -47,6 +47,12 @@ Versions follow [Semantic Versioning](https://semver.org/) (pre-1.0: minor versi
   longer than this; raise".
 - `ClientConfig` refuses a negative `max_retries`, `max_retry_after` or `post_rate_limit_retries`
   (`ValueError`).
+- `ts_level` or `diarize` now always send `include_ts=True` (transcription jobs, their quotes and
+  `transcribe_sync()`), also over an explicit `include_ts=False`: without timestamps the API drops
+  `ts_level` back to segments and returns none, and it turns them on for `diarize` itself, so the
+  request and its quote now say what the API does.
+- `WebResults.request_id` and `WebResults.cost` are optional (`None` when the API leaves them out),
+  so a response without them still parses.
 - Webhook lengths are left to the API: a `webhook_secret` or `webhook_url` of a length the API
   refuses is now its 422 (`ValidationError` with `errors["webhook_secret"]` / `["webhook_url"]`)
   instead of a local `ValueError`, so a change of the API's rules needs no SDK release. A secret
