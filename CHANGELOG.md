@@ -47,6 +47,10 @@ Versions follow [Semantic Versioning](https://semver.org/) (pre-1.0: minor versi
   longer than this; raise".
 - `ClientConfig` refuses a negative `max_retries`, `max_retry_after` or `post_rate_limit_retries`
   (`ValueError`).
+- Webhook lengths are left to the API: a `webhook_secret` or `webhook_url` of a length the API
+  refuses is now its 422 (`ValidationError` with `errors["webhook_secret"]` / `["webhook_url"]`)
+  instead of a local `ValueError`, so a change of the API's rules needs no SDK release. A secret
+  without a URL, or a URL that is not https, still raises `ValueError` before anything is sent.
 
 ### Fixed
 

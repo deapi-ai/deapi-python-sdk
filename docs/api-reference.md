@@ -182,9 +182,10 @@ Read the cached catalogue with [`models.cached_list()` / `models.cached_get()`](
   methods take the same model parameters (not `webhook_*`). The `enhance_prompt` fee is billed on
   the job and is **not** included in a price quote.
 - **Webhook parameters** on every job method: `webhook_url: str | None` (must be `https`) and
-  `webhook_secret: str | None` (32-255 characters, requires `webhook_url`). The secret is a per-job
-  HMAC key used to sign that job's deliveries; verify with [`construct_event`](#webhook-utilities).
-  Invalid combinations raise `ValueError` before any request is sent.
+  `webhook_secret: str | None` (requires `webhook_url`). The secret is a per-job HMAC key used to
+  sign that job's deliveries; verify with [`construct_event`](#webhook-utilities). A secret without
+  a URL, or a URL that is not https, raises `ValueError` before any request is sent; length rules are
+  the API's (a value it refuses is a `ValidationError`).
 - Methods are keyword-only.
 
 ---

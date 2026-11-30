@@ -68,10 +68,10 @@ class TestGenerate:
         with pytest.raises(ValueError):
             client.video.generate(prompt="p", model="m", webhook_secret=SECRET)
 
-    def test_short_secret_rejected(self, client: DeapiClient) -> None:
-        with pytest.raises(ValueError):
+    def test_plain_http_url_rejected(self, client: DeapiClient) -> None:
+        with pytest.raises(ValueError, match="https"):
             client.video.generate(
-                prompt="p", model="m", webhook_url="https://x.example/h", webhook_secret="short"
+                prompt="p", model="m", webhook_url="http://x.example/h", webhook_secret=SECRET
             )
 
     @respx.mock

@@ -247,7 +247,7 @@ class Transcription:
             lang: ISO language code; unset or ``auto`` = detect.
             include_metadata: Return source info as ``metadata`` on the job status. Only URL sources have
                 any (a file upload returns null and is never charged for the flag).
-            webhook_secret: 32-255 char key to sign webhooks with; requires ``webhook_url``.
+            webhook_secret: Key to sign webhooks with; requires ``webhook_url``.
         """
         kwargs = _build_create(
             source_url=source_url, source_file=source_file, model=model, include_ts=include_ts,

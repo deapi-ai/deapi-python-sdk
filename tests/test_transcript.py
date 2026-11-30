@@ -174,9 +174,9 @@ class TestCreateParams:
     def test_webhook_secret_validation(self, client: DeapiClient) -> None:
         with pytest.raises(ValueError, match="requires webhook_url"):
             client.transcription.create(model="m", source_url="https://x.test/a", webhook_secret="s" * 32)
-        with pytest.raises(ValueError, match="32-255"):
+        with pytest.raises(ValueError, match="https"):
             client.transcription.create(
-                model="m", source_url="https://x.test/a", webhook_url="https://h.test/x", webhook_secret="short",
+                model="m", source_url="https://x.test/a", webhook_url="http://h.test/x", webhook_secret="s" * 32,
             )
 
     @respx.mock

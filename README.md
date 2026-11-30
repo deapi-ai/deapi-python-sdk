@@ -706,8 +706,8 @@ A request that names a retired model gets `ModelRetiredError` (HTTP 410) before 
 
 ## Webhooks
 
-Every job method accepts `webhook_url` (must be `https`) and `webhook_secret` (32-255 characters,
-requires `webhook_url`), a per-job HMAC secret used to sign that job's deliveries:
+Every job method accepts `webhook_url` (must be `https`) and `webhook_secret` (requires `webhook_url`;
+the API sets its length rules), a per-job HMAC secret used to sign that job's deliveries:
 
 ```python
 import secrets
