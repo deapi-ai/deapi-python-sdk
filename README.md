@@ -127,7 +127,9 @@ Parameters that depend on the model (`width`, `height`, `steps`, `frames`, `fps`
 `speed`, `format`, `sample_rate`, `inference_steps`, `guidance_scale`, ...) are optional. When you
 leave one unset, the SDK fills it from the model's `info.defaults` in `GET /models` (one catalogue
 request per client, then cached), and `seed` defaults to `-1` (random). Explicit values always win.
-Disable with `DeapiClient(fill_model_defaults=False)` or `DEAPI_FILL_MODEL_DEFAULTS=0`.
+An image edit (`images.transform()`) is the exception for `width` and `height`: left unset, the result
+keeps the size of the source image. Disable with `DeapiClient(fill_model_defaults=False)` or
+`DEAPI_FILL_MODEL_DEFAULTS=0`.
 
 ### Serving many users
 

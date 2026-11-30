@@ -122,8 +122,10 @@ Parameters that depend on the model (`width`, `height`, `steps`, `frames`, `fps`
 `speed`, `format`, `sample_rate`, `inference_steps`, `guidance_scale`, ...) are optional in the
 method signatures. When one is unset, the SDK fills it from the model's `info.defaults` in
 `GET /models` (one catalogue request per client, cached) and `seed` defaults to `-1` (random).
-Explicit values always win. Disable with `DeapiClient(fill_model_defaults=False)` or
-`DEAPI_FILL_MODEL_DEFAULTS=0`; the API then applies its own defaults.
+Explicit values always win. An image edit (`images.transform()` and its price) never fills `width`
+and `height`: left unset, the result keeps the size of the source image. Disable with
+`DeapiClient(fill_model_defaults=False)` or `DEAPI_FILL_MODEL_DEFAULTS=0`; the API then applies its
+own defaults.
 
 The catalogue lives in a `ModelCardCache`. Each client has its own unless one is passed as
 `model_cache`; clients that share a cache fetch each account's catalogue once:
@@ -224,7 +226,9 @@ job = client.images.transform(
 ) -> Job
 ```
 
-The per-model maximum number of sources is `max_input_images` on the model card.
+The per-model maximum number of sources is `max_input_images` on the model card. Without `width`
+and `height` the result keeps the size of the (first) source image; only models whose card sets
+`supports_custom_output_size` honour them. An unset `steps` comes from the model card.
 `transform_price()` takes the same parameters (pass the same `image` / `images`: some models price
 by input size).
 

@@ -47,6 +47,9 @@ _MAX_UNCONFIRMED = 256  # keys whose catalogue has not loaded yet, kept apart fr
 
 # Fillable keys per endpoint family (spec-required card-driven params; names match the card).
 IMAGE_KEYS = ("width", "height", "steps")
+# An image edit keeps the source image's size when width/height are omitted (and models without
+# ``supports_custom_output_size`` ignore them), so the card's output size is never filled there.
+IMAGE_EDIT_KEYS = ("steps",)
 VIDEO_KEYS = ("width", "height", "frames", "fps", "steps")
 TTS_KEYS = ("lang", "speed", "format", "sample_rate")
 MUSIC_KEYS = ("format", "inference_steps", "guidance_scale")

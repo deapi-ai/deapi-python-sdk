@@ -39,6 +39,15 @@ Versions follow [Semantic Versioning](https://semver.org/) (pre-1.0: minor versi
 - `ClientConfig` refuses a negative `max_retries`, `max_retry_after` or `post_rate_limit_retries`
   (`ValueError`).
 
+### Fixed
+
+- Image edits (`images.transform()` and `transform_price()`) no longer fill `width` and `height` from
+  the model card. The card's size is a text-to-image default, so on a model that accepts a custom
+  output size the edit came back resized to it (a non-square photo returned square); without them
+  the API keeps the size of the (first) source image. Explicit `width`/`height` are still sent
+  (honoured by models whose card sets `supports_custom_output_size`). `steps` is still filled from
+  the card.
+
 ## [0.7.0] - 2026-11-30
 
 ### Added

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from deapi_sdk._cards import IMAGE_KEYS, afill_payload, fill_payload
+from deapi_sdk._cards import IMAGE_EDIT_KEYS, IMAGE_KEYS, afill_payload, fill_payload
 from deapi_sdk._client import AsyncHTTPClient, SyncHTTPClient
 from deapi_sdk._files import FileInput, normalize_file, normalize_files
 from deapi_sdk._payload import drop_none, form_bool, webhook_fields
@@ -110,8 +110,9 @@ class Images:
         Pass either ``image`` (one source) or ``images`` (several, sent as ``images[]``;
         the per-model maximum is ``max_input_images`` on the model card) -- not both.
 
-        Unset ``width``, ``height`` and ``steps`` are taken from the model's
-        ``info.defaults`` (one catalogue request per
+        Without ``width`` and ``height`` the result keeps the size of the (first) source image;
+        they are only honoured by models whose card sets ``supports_custom_output_size``. An
+        unset ``steps`` is taken from the model's ``info.defaults`` (one catalogue request per
         client, cached; disable with ``fill_model_defaults=False``); ``seed`` defaults to -1 (random).
         """
         url = self._client._resolve_endpoint("img2img")
@@ -122,7 +123,7 @@ class Images:
             quality=quality, enhance_prompt=enhance_prompt,
             webhook_url=webhook_url, webhook_secret=webhook_secret,
         )
-        data = fill_payload(self._client, data, IMAGE_KEYS, seed=True, form=True)
+        data = fill_payload(self._client, data, IMAGE_EDIT_KEYS, seed=True, form=True)
         resp = self._client.post(url, data=data, files=files)
         request_id = resp["data"]["request_id"]
         status_url = self._client._resolve_endpoint("request_status")
@@ -147,11 +148,12 @@ class Images:
         """Calculate price for an image edit.
 
         Some models price by the input size, so pass the same ``image``/``images`` the job
-        will use. Without a source image the quote is sent as JSON.
+        will use. Without a source image the quote is sent as JSON. ``width`` and ``height``
+        do not change the price (the API checks them against the model's size limits).
 
-        Unset ``width``, ``height`` and ``steps`` are taken from the model's
-        ``info.defaults`` (one catalogue request per
-        client, cached; disable with ``fill_model_defaults=False``); ``seed`` defaults to -1 (random).
+        Unset ``steps`` is taken from the model's ``info.defaults``, as for ``transform()``;
+        width and height are not filled (the result keeps the source size); ``seed`` defaults
+        to -1 (random).
         """
         url = self._client._resolve_endpoint("img2img_price")
         json_body, data, files = _build_img2img_price_request(
@@ -161,7 +163,7 @@ class Images:
         )
         payload = json_body if json_body is not None else data
         assert payload is not None  # one of json_body / data is always set
-        fill_payload(self._client, payload, IMAGE_KEYS, seed=True, form=json_body is None)
+        fill_payload(self._client, payload, IMAGE_EDIT_KEYS, seed=True, form=json_body is None)
         resp = self._client.post(url, json=json_body, data=data, files=files)
         return PriceResult.model_validate(resp.get("data", resp))
 
@@ -327,8 +329,9 @@ class AsyncImages:
         Pass either ``image`` (one source) or ``images`` (several, sent as ``images[]``;
         the per-model maximum is ``max_input_images`` on the model card) -- not both.
 
-        Unset ``width``, ``height`` and ``steps`` are taken from the model's
-        ``info.defaults`` (one catalogue request per
+        Without ``width`` and ``height`` the result keeps the size of the (first) source image;
+        they are only honoured by models whose card sets ``supports_custom_output_size``. An
+        unset ``steps`` is taken from the model's ``info.defaults`` (one catalogue request per
         client, cached; disable with ``fill_model_defaults=False``); ``seed`` defaults to -1 (random).
         """
         url = self._client._resolve_endpoint("img2img")
@@ -339,7 +342,7 @@ class AsyncImages:
             quality=quality, enhance_prompt=enhance_prompt,
             webhook_url=webhook_url, webhook_secret=webhook_secret,
         )
-        data = await afill_payload(self._client, data, IMAGE_KEYS, seed=True, form=True)
+        data = await afill_payload(self._client, data, IMAGE_EDIT_KEYS, seed=True, form=True)
         resp = await self._client.post(url, data=data, files=files)
         request_id = resp["data"]["request_id"]
         status_url = self._client._resolve_endpoint("request_status")
@@ -364,11 +367,12 @@ class AsyncImages:
         """Calculate price for an image edit.
 
         Some models price by the input size, so pass the same ``image``/``images`` the job
-        will use. Without a source image the quote is sent as JSON.
+        will use. Without a source image the quote is sent as JSON. ``width`` and ``height``
+        do not change the price (the API checks them against the model's size limits).
 
-        Unset ``width``, ``height`` and ``steps`` are taken from the model's
-        ``info.defaults`` (one catalogue request per
-        client, cached; disable with ``fill_model_defaults=False``); ``seed`` defaults to -1 (random).
+        Unset ``steps`` is taken from the model's ``info.defaults``, as for ``transform()``;
+        width and height are not filled (the result keeps the source size); ``seed`` defaults
+        to -1 (random).
         """
         url = self._client._resolve_endpoint("img2img_price")
         json_body, data, files = _build_img2img_price_request(
@@ -378,7 +382,7 @@ class AsyncImages:
         )
         payload = json_body if json_body is not None else data
         assert payload is not None  # one of json_body / data is always set
-        await afill_payload(self._client, payload, IMAGE_KEYS, seed=True, form=json_body is None)
+        await afill_payload(self._client, payload, IMAGE_EDIT_KEYS, seed=True, form=json_body is None)
         resp = await self._client.post(url, json=json_body, data=data, files=files)
         return PriceResult.model_validate(resp.get("data", resp))
 

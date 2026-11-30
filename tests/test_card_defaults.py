@@ -103,8 +103,44 @@ class TestImages:
         with _client() as c:
             c.images.transform(prompt="x", model="Flux1schnell", image=PNG)
         text = _form(route)
-        for name, value in (("width", "768"), ("height", "768"), ("steps", "4"), ("seed", "-1")):
+        for name, value in (("steps", "4"), ("seed", "-1")):
             assert f'name="{name}"\r\n\r\n{value}\r\n' in text
+
+    @respx.mock
+    def test_edit_keeps_source_size(self) -> None:
+        # Without width/height the API keeps the source image's size; the card's output size
+        # (a text-to-image default) would rescale the result.
+        _models()
+        job = _post("images/edits")
+        price = _post("images/edits/price", PRICE)
+        with _client() as c:
+            c.images.transform(prompt="x", model="Flux1schnell", image=PNG)
+            c.images.transform(prompt="x", model="Flux1schnell", images=[PNG, PNG])
+            c.images.transform_price(prompt="x", model="Flux1schnell", image=PNG)
+        for route in (job, price):
+            text = _form(route)
+            assert 'name="width"' not in text and 'name="height"' not in text
+            assert 'name="steps"\r\n\r\n4\r\n' in text
+
+    @respx.mock
+    def test_edit_pinned_size_is_not_filled(self) -> None:
+        pinned = {"slug": "Pinned", "info": {"defaults": {"steps": 4}, "limits": {
+            "min_width": 1024, "max_width": 1024, "min_height": 1024, "max_height": 1024}}}
+        _models(([pinned],))
+        route = _post("images/edits")
+        with _client() as c:
+            c.images.transform(prompt="x", model="Pinned", image=PNG)
+        text = _form(route)
+        assert 'name="width"' not in text and 'name="height"' not in text
+
+    @respx.mock
+    def test_edit_explicit_size_is_sent(self) -> None:
+        _models()
+        route = _post("images/edits")
+        with _client() as c:
+            c.images.transform(prompt="x", model="Flux1schnell", image=PNG, width=512, height=384)
+        text = _form(route)
+        assert 'name="width"\r\n\r\n512\r\n' in text and 'name="height"\r\n\r\n384\r\n' in text
 
     @respx.mock
     def test_transform_price_json_without_image(self) -> None:
@@ -112,7 +148,20 @@ class TestImages:
         route = _post("images/edits/price", PRICE)
         with _client() as c:
             c.images.transform_price(prompt="x", model="Flux1schnell")
-        assert _json(route)["seed"] == -1 and _json(route)["width"] == 768
+        body = _json(route)
+        assert body["seed"] == -1 and body["steps"] == 4
+        assert "width" not in body and "height" not in body
+
+    @respx.mock
+    async def test_async_edit_keeps_source_size(self) -> None:
+        _models()
+        job = _post("images/edits")
+        price = _post("images/edits/price", PRICE)
+        async with AsyncDeapiClient(api_key=KEY, base_url=BASE, api_version="v2") as c:
+            await c.images.transform(prompt="x", model="Flux1schnell", image=PNG)
+            await c.images.transform_price(prompt="x", model="Flux1schnell")
+        assert 'name="width"' not in _form(job) and 'name="steps"\r\n\r\n4\r\n' in _form(job)
+        assert "width" not in _json(price) and _json(price)["steps"] == 4
 
 
 class TestVideoAudio:
@@ -336,7 +385,7 @@ class TestAsyncParity:
             await c.images.transform(prompt="x", model="Flux1schnell", image=PNG)
             await c.audio.synthesize(text="hi", model="Chatterbox")
         assert _json(gen)["seed"] == -1 and _json(gen)["steps"] == 4
-        assert 'name="width"\r\n\r\n768\r\n' in _form(edits)
+        assert 'name="steps"\r\n\r\n4\r\n' in _form(edits) and 'name="width"' not in _form(edits)
         assert _json(speech)["lang"] == "en"
         assert models.call_count == 2
 
