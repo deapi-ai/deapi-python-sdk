@@ -54,9 +54,15 @@ VIDEO_KEYS = ("width", "height", "frames", "fps", "steps")
 TTS_KEYS = ("lang", "speed", "format", "sample_rate")
 MUSIC_KEYS = ("format", "inference_steps", "guidance_scale")
 MUSIC_PRICE_KEYS = ("inference_steps",)
+# Video upscale: a model whose card has a ``min_scale``/``max_scale`` range requires ``scale``; a
+# model without one has a fixed factor and refuses the field (so nothing is filled for it).
+UPSCALE_KEYS = ("scale",)
 
 # Request field -> card limit name (``min_X``/``max_X``) where they differ.
 _LIMIT_NAMES = {"inference_steps": "steps", "guidance_scale": "guidance"}
+# Keys that, with no card default, take the low end of the card's range (the cheapest value the
+# API accepts) rather than only a pinned one. Only for keys the API requires whenever a range exists.
+_RANGE_LOW_KEYS = frozenset({"scale"})
 
 _FALSE_VALUES = ("0", "false", "no", "off")
 
@@ -244,7 +250,8 @@ class _CardCache:
     def values(self, model: Any, keys: Iterable[str]) -> dict[str, Any] | None:
         """Card values for ``keys``: ``info.defaults``, else a value pinned by ``info.limits``.
 
-        A limit pins a value when ``min_X == max_X`` (e.g. fixed steps or guidance). Returns
+        A limit pins a value when ``min_X == max_X`` (e.g. fixed steps or guidance). A key in
+        ``_RANGE_LOW_KEYS`` takes the low end of its range (``min_X``, else ``max_X``). Returns
         ``None`` when the model/catalogue is unknown.
         """
         if self.cards is None or model not in self.cards:
@@ -260,6 +267,8 @@ class _CardCache:
                     lo, hi = limits.get(f"min_{name}"), limits.get(f"max_{name}")
                     if lo is not None and lo == hi:
                         values[key] = lo
+                    elif key in _RANGE_LOW_KEYS and (lo is not None or hi is not None):
+                        values[key] = lo if lo is not None else hi
         return values
 
 

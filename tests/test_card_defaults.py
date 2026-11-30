@@ -334,6 +334,65 @@ class TestVideoAudio:
         assert "inference_steps" not in body and body["guidance_scale"] == 1
 
 
+VSR_RANGE = {"slug": "FlashVSR_Tiny", "info": {"limits": {"min_scale": 2, "max_scale": 4, "max_width": 1344}}}
+VSR_FIXED = {"slug": "RealESRGAN_Vid_x4", "info": {"limits": {"min_scale": None, "max_scale": None}}}
+VSR_DEFAULT = {"slug": "VsrDefault", "info": {"defaults": {"scale": 3}, "limits": {"min_scale": 2, "max_scale": 4}}}
+VSR_MAX_ONLY = {"slug": "VsrMaxOnly", "info": {"limits": {"max_scale": 4}}}
+
+
+class TestVideoUpscaleScale:
+    """A ranged model requires ``scale``; a fixed-factor model refuses it (the API's rules)."""
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        ("model", "scale"),
+        [("FlashVSR_Tiny", "2"), ("VsrDefault", "3"), ("VsrMaxOnly", "4"), ("RealESRGAN_Vid_x4", None)],
+    )
+    def test_job_and_quote_get_the_same_scale(self, model: str, scale: str | None) -> None:
+        _models(([VSR_RANGE, VSR_FIXED, VSR_DEFAULT, VSR_MAX_ONLY],))
+        job = _post("videos/upscales")
+        quote = _post("videos/upscales/price", PRICE)
+        with _client() as c:
+            c.video.upscale(video=b"mp4", model=model)
+            c.video.upscale_price(model=model, video=b"mp4")
+            for route in (job, quote):
+                text = _form(route)
+                if scale is None:
+                    assert 'name="scale"' not in text
+                else:
+                    assert f'name="scale"\r\n\r\n{scale}\r\n' in text
+            c.video.upscale_price(model=model, width=640, height=360, duration=4)
+        assert _json(quote).get("scale") == (int(scale) if scale else None)
+
+    @respx.mock
+    def test_explicit_scale_wins(self) -> None:
+        _models(([VSR_RANGE],))
+        job = _post("videos/upscales")
+        with _client() as c:
+            c.video.upscale(video=b"mp4", model="FlashVSR_Tiny", scale=4)
+        assert 'name="scale"\r\n\r\n4\r\n' in _form(job)
+
+    @respx.mock
+    async def test_async(self) -> None:
+        _models(([VSR_RANGE],))
+        job = _post("videos/upscales")
+        quote = _post("videos/upscales/price", PRICE)
+        async with AsyncDeapiClient(api_key=KEY, base_url=BASE, api_version="v2") as c:
+            await c.video.upscale(video=b"mp4", model="FlashVSR_Tiny")
+            await c.video.upscale_price(model="FlashVSR_Tiny", width=640, height=360, duration=4)
+        assert 'name="scale"\r\n\r\n2\r\n' in _form(job)
+        assert _json(quote)["scale"] == 2
+
+    def test_range_low_only_for_scale(self) -> None:
+        # Other keys still need a default or a pinned range (no value is derived from a range).
+        from deapi_sdk import ModelCardCache
+
+        cache = ModelCardCache()._entry("k")
+        cache.record_success({"M": {"slug": "M", "info": {"limits": {
+            "min_steps": 1, "max_steps": 8, "min_scale": 2, "max_scale": 4}}}})
+        assert cache.values("M", ("steps", "scale")) == {"scale": 2}
+
+
 class TestFallbacksAndOptOut:
     @respx.mock
     def test_no_catalogue_fetch_when_every_card_param_is_set(self) -> None:

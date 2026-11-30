@@ -72,6 +72,10 @@ Versions follow [Semantic Versioning](https://semver.org/) (pre-1.0: minor versi
   kept only when the language lists it, otherwise the language's first voice is sent; a language the
   model does not list, or one without voices, gets no voice. Models without a language list behave as
   before. Applies to `audio.synthesize()` and `synthesize_price()`.
+- `video.upscale()` and `upscale_price()` fill an unset `scale` from the model card. A model with a
+  `min_scale` / `max_scale` range requires it, so leaving it unset was a 422 although the docstring
+  said the smallest factor would be used. Now the card's default factor is sent, else the smallest of
+  the range, for the job and its quote alike. Models without a range (fixed factor) get no `scale`.
 - `transcription.transcribe_sync_price()`: a quote refused because the audio is too long now gets
   the same pointer to the regular transcription as `transcribe_sync()`, also when it was quoted from
   `duration_seconds` (a 422 on `duration_seconds`, not only on `source_file`). The pointer names

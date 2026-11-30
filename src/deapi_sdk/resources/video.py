@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from deapi_sdk._cards import VIDEO_KEYS, afill_payload, fill_payload
+from deapi_sdk._cards import UPSCALE_KEYS, VIDEO_KEYS, afill_payload, fill_payload
 from deapi_sdk._client import AsyncHTTPClient, SyncHTTPClient
 from deapi_sdk._download import adownload_text, download_text
 from deapi_sdk._exceptions import DeapiError
@@ -327,8 +327,9 @@ class Video:
     ) -> Job:
         """Submit a video upscale job.
 
-        ``scale`` is the upscale factor; only models whose card has a ``scale`` range accept it
-        (e.g. FlashVSR: 2-4). Left unset, such models use their smallest factor.
+        ``scale`` is the upscale factor. A model whose card has a ``min_scale``/``max_scale`` range
+        requires it; left unset, the card's default factor is sent, else the smallest of the range.
+        A model without a range has a fixed factor and refuses ``scale`` (the API's 422).
         """
         url = self._client._resolve_endpoint("vid_upscale")
         data: dict[str, Any] = {"model": model}
@@ -336,6 +337,7 @@ class Video:
             data["scale"] = scale
         data.update(webhook_fields(webhook_url, webhook_secret))
         files = [("video", normalize_file(video, "video"))]
+        data = fill_payload(self._client, data, UPSCALE_KEYS, form=True)
         resp = self._client.post(url, data=data, files=files)
         request_id = resp["data"]["request_id"]
         status_url = self._client._resolve_endpoint("request_status")
@@ -353,7 +355,8 @@ class Video:
     ) -> PriceResult:
         """Calculate price for video upscale.
 
-        Pass the ``video`` itself, or its ``width``, ``height`` and ``duration`` (seconds).
+        Pass the ``video`` itself, or its ``width``, ``height`` and ``duration`` (seconds). An unset
+        ``scale`` is filled as for ``upscale()``, so the quote is for the factor the job will use.
         """
         url = self._client._resolve_endpoint("vid_upscale_price")
         if video is not None:
@@ -363,11 +366,13 @@ class Video:
             if duration is not None:
                 data["duration"] = duration
             files = [("video", normalize_file(video, "video"))]
+            data = fill_payload(self._client, data, UPSCALE_KEYS, form=True)
             resp = self._client.post(url, data=data, files=files)
         else:
             payload = drop_none({
                 "model": model, "width": width, "height": height, "scale": scale, "duration": duration,
             })
+            payload = fill_payload(self._client, payload, UPSCALE_KEYS)
             resp = self._client.post(url, json=payload)
         return PriceResult.model_validate(resp.get("data", resp))
 
@@ -697,8 +702,9 @@ class AsyncVideo:
     ) -> AsyncJob:
         """Submit a video upscale job.
 
-        ``scale`` is the upscale factor; only models whose card has a ``scale`` range accept it
-        (e.g. FlashVSR: 2-4). Left unset, such models use their smallest factor.
+        ``scale`` is the upscale factor. A model whose card has a ``min_scale``/``max_scale`` range
+        requires it; left unset, the card's default factor is sent, else the smallest of the range.
+        A model without a range has a fixed factor and refuses ``scale`` (the API's 422).
         """
         url = self._client._resolve_endpoint("vid_upscale")
         data: dict[str, Any] = {"model": model}
@@ -706,6 +712,7 @@ class AsyncVideo:
             data["scale"] = scale
         data.update(webhook_fields(webhook_url, webhook_secret))
         files = [("video", normalize_file(video, "video"))]
+        data = await afill_payload(self._client, data, UPSCALE_KEYS, form=True)
         resp = await self._client.post(url, data=data, files=files)
         request_id = resp["data"]["request_id"]
         status_url = self._client._resolve_endpoint("request_status")
@@ -723,7 +730,8 @@ class AsyncVideo:
     ) -> PriceResult:
         """Calculate price for video upscale.
 
-        Pass the ``video`` itself, or its ``width``, ``height`` and ``duration`` (seconds).
+        Pass the ``video`` itself, or its ``width``, ``height`` and ``duration`` (seconds). An unset
+        ``scale`` is filled as for ``upscale()``, so the quote is for the factor the job will use.
         """
         url = self._client._resolve_endpoint("vid_upscale_price")
         if video is not None:
@@ -733,11 +741,13 @@ class AsyncVideo:
             if duration is not None:
                 data["duration"] = duration
             files = [("video", normalize_file(video, "video"))]
+            data = await afill_payload(self._client, data, UPSCALE_KEYS, form=True)
             resp = await self._client.post(url, data=data, files=files)
         else:
             payload = drop_none({
                 "model": model, "width": width, "height": height, "scale": scale, "duration": duration,
             })
+            payload = await afill_payload(self._client, payload, UPSCALE_KEYS)
             resp = await self._client.post(url, json=payload)
         return PriceResult.model_validate(resp.get("data", resp))
 

@@ -421,10 +421,13 @@ present, else downloads `result_url` without the API key.
 ### `upscale()`
 
 ```python
-client.video.upscale(*, video: FileInput, model: str, webhook_url=None, webhook_secret=None) -> Job
+client.video.upscale(*, video: FileInput, model: str, scale: int | None = None, webhook_url=None, webhook_secret=None) -> Job
 ```
 
-`upscale_price()` takes `model` plus `video` **or** `width` + `height` + `duration` (seconds). `upscale()` takes `scale` on models whose card has a `scale` range (FlashVSR_Tiny: 2-4).
+`upscale_price()` takes `model` plus `video` **or** `width` + `height` + `duration` (seconds), and
+`scale`. A model whose card has a `min_scale` / `max_scale` range (FlashVSR_Tiny: 2-4) requires
+`scale`: left unset, the SDK sends the card's default factor, else the smallest of the range (job and
+quote alike). A model without a range has a fixed factor (RealESRGAN_Vid_x4) and refuses `scale`.
 
 Video character replacement and video background removal were removed in 0.5.0; use `animate()`
 with the character as `ref_images` and the source motion as `ref_videos` to replace a character.
