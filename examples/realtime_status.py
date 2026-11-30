@@ -8,8 +8,9 @@ Requires the optional extra:
 
 Usage:
     export DEAPI_API_KEY="sk-dp-<id>-<secret>"
-    # Optional: the SDK fetches the connection settings (client id, WebSocket host, app key) from the API.
-    # export DEAPI_CLIENT_ID="your-client-id"    # the "Client ID" shown in your deAPI dashboard
+    # The SDK fetches the connection settings from the API; where the API does not provide them it
+    # uses the production server, and then only the Client ID is needed:
+    export DEAPI_CLIENT_ID="your-client-id"    # the "Client ID" shown in your deAPI dashboard
     python examples/realtime_status.py
     python examples/realtime_status.py --watch
 """
@@ -26,7 +27,7 @@ def print_progress(event: JobStatusEvent) -> None:
 
 def main() -> None:
     # Open the connection BEFORE submitting jobs so no event is missed.
-    # No settings needed: they are fetched from the API on connect (override via client_id= or DEAPI_CLIENT_ID).
+    # Settings come from DEAPI_CLIENT_ID (or client_id=) and the API; see the module docstring.
     with DeapiClient() as client, client.realtime() as rt:
         if "--watch" in sys.argv:
             print("Watching job events (Ctrl+C to stop)...")

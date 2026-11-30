@@ -34,12 +34,20 @@ ENDPOINTS: dict[str, str] = {
     # Transcription (one endpoint for audio and video, URL or file)
     "transcribe": "audio/transcriptions",
     "transcribe_price": "audio/transcriptions/price",
+    # Synchronous transcription of short audio files (no job: the transcript is in the response)
+    "transcribe_sync": "audio/transcriptions/sync",
+    "transcribe_sync_price": "audio/transcriptions/sync/price",
     # Embeddings
     "txt2embedding": "embeddings",
     "txt2embedding_price": "embeddings/price",
     # Image-to-text (OCR)
     "img2txt": "images/ocr",
     "img2txt_price": "images/ocr/price",
+    # Web search and contents (synchronous; bare responses, no `data` wrapper)
+    "web_search": "web/search",
+    "web_search_price": "web/search/price",
+    "web_contents": "web/contents",
+    "web_contents_price": "web/contents/price",
     # Prompts (one prompt booster endpoint, selected by `type`)
     "prompts_enhance": "prompts/enhancements",
     "prompts_enhance_price": "prompts/enhancements/price",

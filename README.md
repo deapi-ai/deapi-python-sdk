@@ -14,7 +14,9 @@ Generate images, videos, audio, transcriptions, embeddings, and more — all thr
 - **Video generation** — text-to-video, image-to-video (keyframes or reference images/videos/audio), audio-to-video, upscale
 - **Video description** — timestamped events and scenes of a video
 - **Audio** — text-to-speech (with voice cloning), text-to-music (with a style reference)
-- **Transcription** — URLs and file uploads, plain-text or structured JSON transcripts
+- **Transcription** — URLs and file uploads, plain-text or structured JSON transcripts; fast transcription of short audio clips (no job to poll)
+- **Chat (LLMs)** — OpenAI-compatible chat completions with streaming, reasoning and per-request cost
+- **Web search and contents** — ranked results or page text, excerpts and summaries, in the response
 - **Embeddings, OCR, prompt enhancement**
 - **Account and keys** — balance, usage, payments, API-key management (ADMIN keys)
 - **Sync + Async** — both `DeapiClient` and `AsyncDeapiClient`
@@ -99,11 +101,12 @@ client = DeapiClient(
 |--------|----------------------|---------|
 | `api_key` | `DEAPI_API_KEY` | required |
 | `base_url` | `DEAPI_BASE_URL` | `https://api.deapi.ai` |
+| `oai_base_url` (`client.chat`) | `DEAPI_OAI_BASE_URL` | `https://oai.deapi.ai/v1` |
 | `api_version` | `DEAPI_API_VERSION` | `v2` |
 | `fill_model_defaults` | `DEAPI_FILL_MODEL_DEFAULTS` (`0` disables) | on |
 | `client_id` (`client.realtime()`) | `DEAPI_CLIENT_ID` | discovered from the API |
-| `ws_url` (`client.realtime()`) | `DEAPI_WS_URL` | discovered from the API |
-| `app_key` (`client.realtime()`) | `DEAPI_WS_APP_KEY` | discovered from the API |
+| `ws_url` (`client.realtime()`) | `DEAPI_WS_URL` | discovered from the API, else the production server |
+| `app_key` (`client.realtime()`) | `DEAPI_WS_APP_KEY` | discovered from the API, else the production app key |
 | `timeout` | — | `30.0` |
 | `max_retries` | — | `3` |
 | `max_retry_after` | — | `60.0` (cap on a 429 `Retry-After` sleep, in seconds) |
@@ -230,6 +233,10 @@ job = client.audio.compose(
 )
 ```
 
+Text-to-music is billed by the length actually generated: `compose_price()` quotes the requested
+`duration`, and a song that ends early is charged less (never more). The final charge is on the
+finished job: `job.wait().price_amount`.
+
 ### Transcription
 
 ```python
@@ -251,10 +258,91 @@ for seg in transcript.segments:
 
 **Two transcript formats.** Models whose card has `info.limits.output_format: "json"` (for example
 `WhisperLargeV3Ct2`) always return a JSON document (`text`, `language`, `segments` with
-`start`/`end`/`speaker`/`words`). Models with `output_format: null` (for example `WhisperLargeV3`)
-return plain text with timestamps inline. `client.transcription.get_transcript(result)` (or
+`start`/`end`/`speaker`/`words`). Models with `output_format: null` return plain text with
+timestamps inline. `client.transcription.get_transcript(result)` (or
 `deapi_sdk.parse_transcript(raw)`) handles both and returns a `Transcript` whose `format` is `"json"` or
 `"text"` (`segments` is empty for text). Result URLs are downloaded without your API key.
+
+#### Fast transcription of short audio clips
+
+`transcribe_sync()` is fast transcription for **short audio clips** (currently up to 60 seconds; see
+the [deAPI docs](https://docs.deapi.ai) for the current limits). It returns the transcript in the same call: no
+job, no polling, no webhook. Use it for voice notes, commands and short clips; for longer audio use
+the regular transcription, `create()`. The language is detected and returned.
+
+```python
+from pathlib import Path
+
+result = client.transcription.transcribe_sync(
+    source_file=Path("voice-note.webm"),   # mp3, wav, ogg, flac, aac, m4a/mp4, webm
+    ts_level="word",                       # optional: segment | word (implies timestamps)
+)                                          # model defaults to "FluidSpeechPro"
+print(result.language, result.transcription)
+print(result.duration, result.price)       # seconds of audio, USD charged
+for seg in result.segments or []:          # only with timestamps
+    print(seg.start, seg.end, seg.text, [w.word for w in seg.words or []])
+
+quote = client.transcription.transcribe_sync_price(duration_seconds=30)   # or source_file=...
+```
+
+Synchronous transcription is in limited availability; accounts without access get a 404 or a 422
+on `model`. Both are raised as `SyncTranscriptionUnavailableError` (also a `NotFoundError` /
+`ValidationError`). Clip limits are enforced by the API: a clip that is too long or too large is a
+`ValidationError` on `source_file`; its message states the limit and points to `create()`.
+
+### Chat (LLMs)
+
+Chat goes through deAPI's OpenAI-compatible API (`https://oai.deapi.ai/v1`) with the same API key.
+Requests and responses have the OpenAI Chat Completions shape, plus deAPI's extras: `usage.cost`
+(USD charged), `reasoning_content` and `reasoning_details`.
+
+```python
+completion = client.chat.completions.create(
+    model="seed-2.0-mini",
+    messages=[{"role": "user", "content": "Say hello in five words."}],
+    reasoning_effort="none",          # none | minimal (off) | low | medium | high | xhigh | max
+    max_tokens=32,                    # any other Chat Completions parameter works the same way
+)
+print(completion.text)                # choices[0].message.content
+print(completion.cost)                # usage.cost, else the X-DeAPI-Cost header
+
+# Continue the conversation: append the assistant message as is (keeps reasoning_details)
+messages = [{"role": "user", "content": "Hi"}, completion.choices[0].message, {"role": "user", "content": "More"}]
+
+# Streaming: an iterator of chunks. The SDK asks for the final usage chunk by default
+# (stream_options={"include_usage": True}); it has empty choices and carries the cost.
+with client.chat.completions.create(
+    model="seed-2.0-mini", messages=messages, max_tokens=64, stream=True,
+) as stream:
+    for chunk in stream:
+        if chunk.choices and chunk.choices[0].delta.content:
+            print(chunk.choices[0].delta.content, end="")
+print(stream.usage, stream.cost)
+
+# Chat models with context, output limit and prices
+for m in client.chat.models():
+    print(m.id, m.context_length, m.max_completion_tokens, m.pricing.prompt_per_1m, m.pricing.completion_per_1m)
+```
+
+Tools, `tool_choice`, `response_format` (JSON schema) and the other OpenAI parameters are passed
+through as keyword arguments. Errors raise the usual SDK exceptions (`AuthenticationError`,
+`ValidationError` for a 400, `InsufficientBalanceError` when the account is out of credit,
+`RateLimitError`). A chat request is sent **once** and never retried automatically, not even after
+a 429: every accepted request is billed, so retrying is up to you. For long non-streamed answers
+raise `timeout=` (per call) or use `stream=True`. Not every model takes every `reasoning_effort`
+value (an unsupported one is a `ValidationError` listing the supported ones). `max_tokens` counts
+reasoning tokens too: with reasoning on, a small cap can end the answer before any text.
+See the [OpenAI compatibility docs](https://docs.deapi.ai/openai-compatibility) for the
+parameters each model supports.
+
+The official `openai` package works too, pointed at the same endpoint:
+
+```python
+from openai import OpenAI
+
+oai = OpenAI(base_url="https://oai.deapi.ai/v1", api_key="sk-dp-<id>-<secret>")
+oai.chat.completions.create(model="seed-2.0-mini", messages=[{"role": "user", "content": "Hi"}])
+```
 
 ### Embeddings and OCR
 
@@ -267,8 +355,40 @@ job = client.embeddings.create(
     return_result_in_response=True,
 )
 
-job = client.ocr.extract(image=Path("scan.png"), model="Nanonets_Ocr_S_F16", return_result_in_response=True)
+job = client.ocr.extract(image=Path("scan.png"), model="LightOnOcr_3_4B_Q8", return_result_in_response=True)
 ```
+
+### Web Search and Contents
+
+Search the web, or read known pages, and get the results in the response: no job, no polling.
+Web search and contents are in limited availability; accounts without access get a 404 (raised as `WebSearchUnavailableError`, a `NotFoundError`).
+
+```python
+results = client.web.search(
+    query="FLUX.2 image model release",
+    mode="balanced",                  # or "quick" (faster, cheaper; no summary / freshness_hours)
+    limit=5,
+    only_domains=["bfl.ai"],          # also skip_domains, published_after/before, country, goal
+    text=2000,                        # clean page text, up to 2000 characters (True = API default)
+    excerpts=True,                    # most relevant passages
+    summary="What is new?",           # AI summary per result, focused on a question
+)
+print(results.cost)                   # USD charged for this call
+for page in results.results:
+    print(page.url, page.title, page.published_at, page.summary)
+
+pages = client.web.contents(urls=["https://deapi.ai", "https://deapi.ai/missing"], text=True)
+for page in pages.results:
+    print(page.url, page.status, (page.text or "")[:80])    # pages that are not "ok" are not charged
+
+quote = client.web.search_price(query="FLUX.2", mode="quick")         # free
+quote = client.web.contents_price(urls=["https://deapi.ai"], text=True)
+```
+
+`contents()` needs at least one of `text`, `excerpts` or `summary` (each is billed per page read).
+A call that fails is not charged. Like other POSTs, a web call is retried after a 429 (a refused
+call is not charged) and never resent after a timeout or a 5xx. See the
+[web search docs](https://docs.deapi.ai/api/v2/web/search.md) for limits and pricing.
 
 ### Prompt Enhancement
 
@@ -295,6 +415,9 @@ not part of the quote.
 ```python
 price = client.images.generate_price(prompt="a cat in space", model="Flux1schnell", width=1024, height=1024)
 print(f"Cost: ${price.price}")
+
+result = job.wait()
+print(result.price_amount, result.price_is_estimated)   # what the finished job was charged
 ```
 
 ### Account, Keys and Balance
@@ -386,7 +509,7 @@ Instead of polling, follow your jobs live over one WebSocket connection. Install
 from deapi_sdk import DeapiClient
 
 with DeapiClient(api_key="sk-dp-<id>-<secret>") as client:
-    with client.realtime() as rt:      # no other settings needed: the SDK asks the API where to connect
+    with client.realtime(client_id="your-client-id") as rt:   # or DEAPI_CLIENT_ID; see the notes below
         job = client.images.generate(prompt="a cat in space", model="Flux1schnell", width=1024, height=1024)
 
         result = rt.wait(job, on_progress=lambda e: print(e.status, e.progress))   # same JobResult as job.wait()
@@ -414,6 +537,12 @@ async with AsyncDeapiClient() as client:
   set there is no extra request. `rt.client_id` is `None` until then if you did not pass one.
   `client_id` is the "Client ID" shown in your deAPI dashboard; servers handling many users should pass it
   explicitly per user. A `client_id` that does not belong to the API key raises `RealtimeError`.
+- **Without discovery.** When the API does not provide these settings (`GET /websocket` answers 404), the SDK uses the
+  built-in production WebSocket server and its public app key for whatever is missing, so only the
+  Client ID is needed (`client_id` or `DEAPI_CLIENT_ID`). This applies to the production `base_url`
+  only; for another `base_url`, or without a Client ID, `connect()` raises `RealtimeError` naming the
+  settings to pass.
+  Other errors from the discovery call (for example `AuthenticationError`) are raised as usual.
 - **`rt.wait(job_or_request_id)`** accepts a `Job` or a request id. WebSocket events drive progress and
   completion; on `done` the SDK fetches the final `JobResult` over HTTP (fresh signed `result_url`, all
   fields).
@@ -449,6 +578,8 @@ DeapiError
 │   ├── InsufficientPermissionsError 403  insufficient_permissions (API key on an ADMIN endpoint)
 │   └── AccountSuspendedError        403  no code
 ├── NotFoundError                    404
+│   └── WebSearchUnavailableError    404  from client.web: web search is not available for this account
+├── ModelRetiredError                410  model_retired (retired_at, replacement); other 410s: DeapiError
 ├── PayloadTooLargeError             413
 ├── ValidationError                  422  .errors = {"field": ["message", ...]}
 │   ├── InsufficientBalanceError     422  insufficient_balance: the ACCOUNT is out of credit
@@ -488,12 +619,21 @@ except DeapiError as e:
 
 Existing `except AccountSuspendedError` and `except ValidationError` handlers keep working.
 
+`transcription.transcribe_sync()` and `transcribe_sync_price()` raise
+`SyncTranscriptionUnavailableError` when the account cannot use synchronous transcription (a 404,
+or a 422 on `model`). It is also a `NotFoundError` or a `ValidationError`, so those handlers still
+catch it.
+
+A request that names a retired model gets `ModelRetiredError` (HTTP 410) before any job is created:
+`message` is the API's notice, `replacement` the model to use instead (when there is one).
+
 **Retries** (up to `max_retries`):
 
 - `GET` requests are retried on 429, 5xx and network errors.
 - Job-creating `POST`s (and `PATCH` / `DELETE`) are retried **only** on 429 or when the connection
   was never established. They are never retried after a timeout or a 5xx, so one job is never paid
   for twice. After such an error, check whether the job exists before resubmitting.
+- Chat requests (`client.chat.completions.create()`) are never retried.
 
 ## Webhooks
 
@@ -550,8 +690,9 @@ async def handle_webhook(request: Request):
   `PROCESSING_FAILED`), `retryable` and `refunded`. Failed jobs are reliably announced only by webhook
   (and the job status endpoint), not over the real-time WebSocket.
 - `job.completed` and `job.failed` carry `price` (`JobPrice`: `amount`, `is_estimated`). On completion it
-  may still be an estimate; for a failed job's final amount and refund state read
-  `client.jobs.status(request_id)`.
+  may still be an estimate.
+- A refund is booked before `job.failed` is sent, so its `refunded` reports it (`refunded=False` can also
+  mean the job was never charged). `client.jobs.status(request_id)` remains the authoritative record.
 
 ## Upgrading to 0.5.0
 
@@ -590,7 +731,9 @@ The [`examples/`](https://github.com/deapi-ai/deapi-python-sdk/tree/main/example
 |------|-------------|
 | [`basic_image.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/basic_image.py) | Image generation, transformation, upscale |
 | [`async_batch.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/async_batch.py) | Concurrent async job submission |
-| [`transcription.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/transcription.py) | Transcription with JSON and plain-text transcripts |
+| [`transcription.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/transcription.py) | Transcription jobs, transcript parsing, price quotes |
+| [`transcription_sync.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/transcription_sync.py) | Fast transcription of a short audio clip (no job) |
+| [`chat.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/chat.py) | Chat completions, streaming with cost, chat model prices |
 | [`tts_and_audio.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/tts_and_audio.py) | Text-to-speech and music generation |
 | [`video_generation.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/video_generation.py) | Text-to-video and image-to-video |
 | [`realtime_status.py`](https://github.com/deapi-ai/deapi-python-sdk/blob/main/examples/realtime_status.py) | Live job progress over WebSocket |

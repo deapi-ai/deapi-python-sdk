@@ -13,7 +13,8 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
-from deapi_sdk._exceptions import RealtimeError
+from deapi_sdk._config import _DEFAULT_BASE_URL
+from deapi_sdk._exceptions import NotFoundError, RealtimeError
 from deapi_sdk._polling import AsyncJob, Job, _timeout_error
 from deapi_sdk._realtime import _protocol as protocol
 from deapi_sdk._realtime._discovery import parse_websocket_config
@@ -70,6 +71,8 @@ class _Settings:
 
     Nothing here does I/O. When an argument/environment value is missing, :meth:`apply`
     fills the gaps from the discovery response at connect time (once; the result is cached).
+    When discovery is not available (404), :meth:`apply_builtin` fills them from the built-in
+    production server instead.
     """
 
     def __init__(
@@ -97,6 +100,7 @@ class _Settings:
         self.discovery_url: str = http._resolve_endpoint("websocket")
         self.user_agent = config._user_agent
         self.connect_timeout = connect_timeout
+        self.production = config.base_url.rstrip("/") == _DEFAULT_BASE_URL
         if self.client_id and self._ws_url and self._app_key:
             self._finish(self.client_id, self._ws_url, self._app_key, protocol.channel_for(self.client_id))
 
@@ -121,6 +125,31 @@ class _Settings:
         if discovered.auth_endpoint:
             self.auth_url = discovered.auth_endpoint
         self.discovered = True
+
+    def apply_builtin(self, cause: NotFoundError) -> None:
+        """``GET /websocket`` answered 404: use the built-in production server for what is missing.
+
+        The Client ID has no default, and a non-production ``base_url`` gets no built-in server;
+        :class:`RealtimeError` (``status_code`` 404, the ``NotFoundError`` as its cause) names what to set.
+        """
+        ws_url = self._ws_url or (protocol.DEFAULT_WS_URL if self.production else None)
+        app_key = self._app_key or (protocol.DEFAULT_APP_KEY if self.production else None)
+        if not (self.client_id and ws_url and app_key):
+            missing = [
+                name
+                for name, value in (
+                    ("client_id (or DEAPI_CLIENT_ID; your Client ID is shown in the deAPI dashboard)", self.client_id),
+                    ("ws_url (or DEAPI_WS_URL)", ws_url),
+                    ("app_key (or DEAPI_WS_APP_KEY)", app_key),
+                )
+                if not value
+            ]
+            raise RealtimeError(
+                "The API does not provide realtime connection settings (GET /websocket answered 404). "
+                f"Pass {', '.join(missing)}.",
+                status_code=404,
+            ) from cause
+        self._finish(self.client_id, ws_url, app_key, protocol.channel_for(self.client_id))
 
 
 def _auth_signature(resp: Any) -> str:
@@ -186,6 +215,10 @@ class AsyncRealtime:
         self._settings.apply(config)
         self._engine.configure(self._settings.url or "", self._settings.channel or "")
 
+    def _builtin(self, cause: NotFoundError) -> None:
+        self._settings.apply_builtin(cause)
+        self._engine.configure(self._settings.url or "", self._settings.channel or "")
+
     @property
     def connected(self) -> bool:
         """True while the channel subscription is live (False while reconnecting or after close)."""
@@ -194,11 +227,16 @@ class AsyncRealtime:
     async def connect(self) -> None:
         """Open the connection and subscribe. Raises :class:`RealtimeError` if that fails.
 
-        Connection parameters that were not supplied are fetched first from ``GET /websocket``.
+        Connection parameters that were not supplied are fetched first from ``GET /websocket``; when
+        that answers 404, the built-in production server fills them (only the Client ID is then needed).
         """
         if not self._settings.ready:
-            resp = await self._http.get(self._settings.discovery_url)
-            self._discovered(parse_websocket_config(resp))
+            try:
+                resp = await self._http.get(self._settings.discovery_url)
+            except NotFoundError as exc:
+                self._builtin(exc)
+            else:
+                self._discovered(parse_websocket_config(resp))
         await self._engine.start()
 
     async def close(self) -> None:
@@ -402,6 +440,10 @@ class Realtime:
         self._settings.apply(config)
         self._engine.configure(self._settings.url or "", self._settings.channel or "")
 
+    def _builtin(self, cause: NotFoundError) -> None:
+        self._settings.apply_builtin(cause)
+        self._engine.configure(self._settings.url or "", self._settings.channel or "")
+
     @property
     def connected(self) -> bool:
         """True while the channel subscription is live (False while reconnecting or after close)."""
@@ -411,12 +453,18 @@ class Realtime:
         """Open the connection and subscribe. Raises :class:`RealtimeError` if that fails.
 
         Connection parameters that were not supplied are fetched first from ``GET /websocket``
-        (a blocking HTTP call in the calling thread).
+        (a blocking HTTP call in the calling thread); when that answers 404, the built-in production
+        server fills them (only the Client ID is then needed).
         """
         with self._lock:
             started = self._thread is not None
         if not started and not self._settings.ready:
-            self._discovered(parse_websocket_config(self._http.get(self._settings.discovery_url)))
+            try:
+                resp = self._http.get(self._settings.discovery_url)
+            except NotFoundError as exc:
+                self._builtin(exc)
+            else:
+                self._discovered(parse_websocket_config(resp))
         with self._lock:
             if self._thread is not None:
                 raise RealtimeError("This realtime session was already started; create a new one to reconnect.")

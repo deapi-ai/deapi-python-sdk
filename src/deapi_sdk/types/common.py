@@ -44,6 +44,31 @@ class JobResult(BaseModel):
 
     model_config = {"extra": "allow"}
 
+    @property
+    def price_amount(self) -> float | None:
+        """The job's charge in USD (``price.amount``, or ``price`` when it is a bare number), else None.
+
+        On a finished job this is the amount actually charged, e.g. for text-to-music the price of the
+        length that was generated, which can be lower than the quote. See ``price_is_estimated``.
+        """
+        if isinstance(self.price, bool):
+            return None
+        if isinstance(self.price, (int, float)):
+            return float(self.price)
+        if isinstance(self.price, dict):
+            amount = self.price.get("amount")
+            if isinstance(amount, (int, float)) and not isinstance(amount, bool):
+                return float(amount)
+        return None
+
+    @property
+    def price_is_estimated(self) -> bool | None:
+        """``price.is_estimated``: True while the charge has not settled yet; None when not reported."""
+        if isinstance(self.price, dict):
+            value = self.price.get("is_estimated")
+            return value if isinstance(value, bool) else None
+        return None
+
 
 class JobStatusEvent(BaseModel):
     """A real-time job status update delivered over WebSocket (``request.status.updated``).

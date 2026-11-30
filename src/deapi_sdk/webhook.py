@@ -27,8 +27,9 @@ class WebhookEventData(BaseModel):
     ``job.processing`` sets ``started_at``; ``job.completed`` sets ``completed_at``,
     ``result_url``, ``processing_time_ms`` and ``price``; ``job.failed`` sets ``failed_at``,
     ``price`` and the failure fields. On ``job.completed`` the price may still be an
-    estimate (``is_estimated``); for the final amount and refund state of a failed job,
-    read the job status endpoint (``client.jobs.status(request_id)``).
+    estimate (``is_estimated``). A refund is booked before ``job.failed`` is sent, so its
+    ``refunded`` reports it; ``refunded=False`` can also mean the job was never charged. The job
+    status endpoint (``client.jobs.status(request_id)``) remains the authoritative record.
 
     ``error_reason`` is an open list: treat a value you do not recognise as
     ``PROCESSING_FAILED``, and branch on ``retryable`` to decide whether to resubmit.
@@ -48,7 +49,7 @@ class WebhookEventData(BaseModel):
     error_code: str | None = None  # WORKER_TIMEOUT | WORKER_ERROR | PROCESSING_ERROR
     error_reason: str | None = None  # e.g. SOURCE_PRIVATE, TIMEOUT, CAPACITY_UNAVAILABLE (open list)
     retryable: bool | None = None
-    refunded: bool | None = None
+    refunded: bool | None = None  # job.failed: the refund is booked before the webhook is sent
 
     model_config = {"extra": "allow"}
 

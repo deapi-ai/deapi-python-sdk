@@ -21,6 +21,7 @@ from deapi_sdk._exceptions import (
     InsufficientPermissionsError,
     IpNotAllowedError,
     KeyLimitExceededError,
+    ModelRetiredError,
     NetworkError,
     NotFoundError,
     PayloadTooLargeError,
@@ -57,6 +58,10 @@ class BaseClient:
         if path is None:
             raise DeapiError(f"Unknown API operation '{operation}'")
         return f"{self._config.base_url}{self._config.api_prefix}/{path}"
+
+    def _resolve_oai(self, path: str) -> str:
+        """Full URL of a path on the OpenAI-compatible API (``oai_base_url``), e.g. ``chat/completions``."""
+        return f"{self._config.oai_base_url.rstrip('/')}/{path.lstrip('/')}"
 
     def _default_headers(self) -> dict[str, str]:
         return {
@@ -106,15 +111,31 @@ class BaseClient:
             parsed = None
         body: dict[str, Any] = parsed if isinstance(parsed, dict) else {}
 
-        message: Any = body.get("message")
-        if not isinstance(message, str) or not message:
+        # The OpenAI-compatible API wraps errors as {"error": {"message", "type", "code", "param"}}.
+        envelope = body.get("error")
+        oai_error: dict[str, Any] | None = envelope if isinstance(envelope, dict) else None
+        source = oai_error if oai_error is not None else body
+
+        message: Any = source.get("message")
+        if (not isinstance(message, str) or not message) and oai_error is None:
             message = body.get("error")
         if not isinstance(message, str) or not message:
             message = response.text or f"HTTP {status}"
 
-        raw_code = body.get("code")
+        raw_code = source.get("code")
         code = raw_code if isinstance(raw_code, str) and raw_code else None
         kwargs: dict[str, Any] = {"status_code": status, "body": body, "code": code}
+
+        if oai_error is not None:
+            # "Out of credit" (429 insufficient_quota, or an insufficient_balance code): not a rate
+            # limit, so never retried.
+            if oai_error.get("type") == "insufficient_quota" or code in ("insufficient_quota", "insufficient_balance"):
+                kwargs["code"] = code or "insufficient_quota"
+                raise InsufficientBalanceError(message, **kwargs)
+            if status == 400:
+                param = oai_error.get("param")
+                errors = {param: [message]} if isinstance(param, str) and param else None
+                raise ValidationError(message, **kwargs, errors=errors)
 
         if status == 401:
             raise AuthenticationError(message, **kwargs)
@@ -144,6 +165,16 @@ class BaseClient:
 
         if status == 404:
             raise NotFoundError(message, **kwargs)
+
+        if status == 410 and (code == "model_retired" or "retired_at" in body):
+            retired_at = body.get("retired_at")
+            replacement = body.get("replacement")
+            raise ModelRetiredError(
+                message,
+                **kwargs,
+                retired_at=retired_at if isinstance(retired_at, str) else None,
+                replacement=replacement if isinstance(replacement, str) else None,
+            )
 
         if status == 413:
             raise PayloadTooLargeError(message, **kwargs)
@@ -263,31 +294,93 @@ class SyncHTTPClient(BaseClient):
         files: RequestFiles | None = None,
         params: dict[str, Any] | None = None,
     ) -> Any:
-        last_exc: Exception | None = None
+        response = self._send(method, url, json=json, data=data, files=files, params=params)
+        return self._parse_success(response)
 
-        for attempt in range(self._config.max_retries + 1):
+    def request_response(
+        self,
+        method: str,
+        url: str,
+        *,
+        json: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
+        timeout: float | None = None,
+        retry: bool = True,
+    ) -> httpx.Response:
+        """Like ``request()``, but return the read ``httpx.Response`` (to look at headers).
+
+        ``retry=False`` sends the request exactly once, whatever the error.
+        """
+        return self._send(method, url, json=json, params=params, timeout=timeout, retry=retry)
+
+    def open_stream(
+        self,
+        method: str,
+        url: str,
+        *,
+        json: dict[str, Any] | None = None,
+        timeout: float | None = None,
+        retry: bool = True,
+    ) -> httpx.Response:
+        """Send a request and return the response with its body still unread; the caller closes it.
+
+        Error statuses are raised (with the same retry policy as ``request()``, or none with
+        ``retry=False``) before returning.
+        """
+        return self._send(method, url, json=json, timeout=timeout, stream=True, retry=retry)
+
+    def _send(
+        self,
+        method: str,
+        url: str,
+        *,
+        json: dict[str, Any] | None = None,
+        data: dict[str, Any] | None = None,
+        files: RequestFiles | None = None,
+        params: dict[str, Any] | None = None,
+        timeout: float | None = None,
+        stream: bool = False,
+        retry: bool = True,
+    ) -> httpx.Response:
+        last_exc: Exception | None = None
+        request_timeout: Any = httpx.USE_CLIENT_DEFAULT if timeout is None else timeout
+        attempts = self._config.max_retries + 1 if retry else 1
+
+        for attempt in range(attempts):
             try:
-                response = self._http.request(
-                    method,
-                    url,
-                    json=json,
-                    data=data,
-                    files=files,
-                    params=params,
-                    headers=self._headers,
-                )
+                if stream:
+                    request = self._http.build_request(
+                        method, url, json=json, params=params, headers=self._headers, timeout=request_timeout,
+                    )
+                    response = self._http.send(request, stream=True)
+                    if not response.is_success:
+                        try:
+                            response.read()
+                        finally:
+                            response.close()
+                else:
+                    response = self._http.request(
+                        method,
+                        url,
+                        json=json,
+                        data=data,
+                        files=files,
+                        params=params,
+                        headers=self._headers,
+                        timeout=request_timeout,
+                    )
                 self._raise_for_status(response)
-                return self._parse_success(response)
+                return response
             except (RateLimitError, ServerError, NetworkError) as exc:
                 last_exc = exc
-                wait = self._should_retry(exc, attempt, method)
+                wait = self._should_retry(exc, attempt, method) if retry else None
                 if wait is not None:
                     time.sleep(wait)
                     continue
                 raise
             except httpx.TransportError as exc:
                 last_exc = self._wrap_transport_error(exc)
-                wait = self._should_retry(last_exc, attempt, method)
+                wait = self._should_retry(last_exc, attempt, method) if retry else None
                 if wait is not None:
                     time.sleep(wait)
                     continue
@@ -359,31 +452,93 @@ class AsyncHTTPClient(BaseClient):
         files: RequestFiles | None = None,
         params: dict[str, Any] | None = None,
     ) -> Any:
-        last_exc: Exception | None = None
+        response = await self._send(method, url, json=json, data=data, files=files, params=params)
+        return self._parse_success(response)
 
-        for attempt in range(self._config.max_retries + 1):
+    async def request_response(
+        self,
+        method: str,
+        url: str,
+        *,
+        json: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
+        timeout: float | None = None,
+        retry: bool = True,
+    ) -> httpx.Response:
+        """Like ``request()``, but return the read ``httpx.Response`` (to look at headers).
+
+        ``retry=False`` sends the request exactly once, whatever the error.
+        """
+        return await self._send(method, url, json=json, params=params, timeout=timeout, retry=retry)
+
+    async def open_stream(
+        self,
+        method: str,
+        url: str,
+        *,
+        json: dict[str, Any] | None = None,
+        timeout: float | None = None,
+        retry: bool = True,
+    ) -> httpx.Response:
+        """Send a request and return the response with its body still unread; the caller closes it.
+
+        Error statuses are raised (with the same retry policy as ``request()``, or none with
+        ``retry=False``) before returning.
+        """
+        return await self._send(method, url, json=json, timeout=timeout, stream=True, retry=retry)
+
+    async def _send(
+        self,
+        method: str,
+        url: str,
+        *,
+        json: dict[str, Any] | None = None,
+        data: dict[str, Any] | None = None,
+        files: RequestFiles | None = None,
+        params: dict[str, Any] | None = None,
+        timeout: float | None = None,
+        stream: bool = False,
+        retry: bool = True,
+    ) -> httpx.Response:
+        last_exc: Exception | None = None
+        request_timeout: Any = httpx.USE_CLIENT_DEFAULT if timeout is None else timeout
+        attempts = self._config.max_retries + 1 if retry else 1
+
+        for attempt in range(attempts):
             try:
-                response = await self._http.request(
-                    method,
-                    url,
-                    json=json,
-                    data=data,
-                    files=files,
-                    params=params,
-                    headers=self._headers,
-                )
+                if stream:
+                    request = self._http.build_request(
+                        method, url, json=json, params=params, headers=self._headers, timeout=request_timeout,
+                    )
+                    response = await self._http.send(request, stream=True)
+                    if not response.is_success:
+                        try:
+                            await response.aread()
+                        finally:
+                            await response.aclose()
+                else:
+                    response = await self._http.request(
+                        method,
+                        url,
+                        json=json,
+                        data=data,
+                        files=files,
+                        params=params,
+                        headers=self._headers,
+                        timeout=request_timeout,
+                    )
                 self._raise_for_status(response)
-                return self._parse_success(response)
+                return response
             except (RateLimitError, ServerError, NetworkError) as exc:
                 last_exc = exc
-                wait = self._should_retry(exc, attempt, method)
+                wait = self._should_retry(exc, attempt, method) if retry else None
                 if wait is not None:
                     await asyncio.sleep(wait)
                     continue
                 raise
             except httpx.TransportError as exc:
                 last_exc = self._wrap_transport_error(exc)
-                wait = self._should_retry(last_exc, attempt, method)
+                wait = self._should_retry(last_exc, attempt, method) if retry else None
                 if wait is not None:
                     await asyncio.sleep(wait)
                     continue

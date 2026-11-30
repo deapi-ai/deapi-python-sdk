@@ -19,6 +19,12 @@ PROTOCOL_VERSION = 7
 
 BROADCASTING_AUTH_PATH = "/broadcasting/auth"
 
+# Production WebSocket server and its public Pusher app key (not a secret: every client sends it in
+# the connection URL). Used only when GET /websocket answers 404 and the client talks to the
+# production API; explicit, environment and discovered settings always win.
+DEFAULT_WS_URL = "wss://soketi.deapi.ai"
+DEFAULT_APP_KEY = "depin-api-prod-key"
+
 STATUS_EVENT = "request.status.updated"
 CLIENT_CHANNEL_PREFIX = "private-client."
 

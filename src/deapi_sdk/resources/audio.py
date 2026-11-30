@@ -141,7 +141,11 @@ class Audio:
         timesignature: int | None = None,
         vocal_language: str | None = None,
     ) -> PriceResult:
-        """Calculate price for music generation (only model, duration and steps affect the price).
+        """Estimate the price of music generation (only model, duration and steps affect the price).
+
+        The quote is for the requested ``duration``. A model may end the song early; the job is then
+        charged for the length actually generated, so the final charge can be lower than the quote,
+        never higher. Read it from the finished job: ``job.wait().price_amount``.
 
         Unset ``inference_steps`` are taken from the model's ``info.defaults`` (one catalogue request per
         client, cached; disable with ``fill_model_defaults=False``).
@@ -295,7 +299,11 @@ class AsyncAudio:
         timesignature: int | None = None,
         vocal_language: str | None = None,
     ) -> PriceResult:
-        """Calculate price for music generation (only model, duration and steps affect the price).
+        """Estimate the price of music generation (only model, duration and steps affect the price).
+
+        The quote is for the requested ``duration``. A model may end the song early; the job is then
+        charged for the length actually generated, so the final charge can be lower than the quote,
+        never higher. Read it from the finished job: ``job.wait().price_amount``.
 
         Unset ``inference_steps`` are taken from the model's ``info.defaults`` (one catalogue request per
         client, cached; disable with ``fill_model_defaults=False``).

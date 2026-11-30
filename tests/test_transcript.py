@@ -129,9 +129,9 @@ class TestCreateParams:
     @respx.mock
     def test_unset_fields_omitted(self, client: DeapiClient) -> None:
         route = respx.post(f"{V2}/audio/transcriptions").mock(return_value=httpx.Response(200, json=JOB))
-        client.transcription.create(model="WhisperLargeV3", source_url="https://x.test/a.mp3")
+        client.transcription.create(model="WhisperLargeV3Ct2", source_url="https://x.test/a.mp3")
         assert json.loads(route.calls.last.request.content) == {
-            "source_url": "https://x.test/a.mp3", "model": "WhisperLargeV3",
+            "source_url": "https://x.test/a.mp3", "model": "WhisperLargeV3Ct2",
         }
 
     @respx.mock

@@ -18,7 +18,7 @@ class TestOCRExtract:
         respx.post(f"{TEST_BASE_URL}/api/v2/images/ocr").mock(
             return_value=httpx.Response(200, json=SUBMIT_RESPONSE)
         )
-        job = client.ocr.extract(image=b"fake-png-data", model="Nanonets_Ocr_S_F16")
+        job = client.ocr.extract(image=b"fake-png-data", model="LightOnOcr_3_4B_Q8")
         assert job.request_id == "ocr-uuid-123"
 
     @respx.mock
@@ -26,7 +26,7 @@ class TestOCRExtract:
         route = respx.post(f"{TEST_BASE_URL}/api/v2/images/ocr").mock(
             return_value=httpx.Response(200, json=SUBMIT_RESPONSE)
         )
-        client.ocr.extract(image=b"fake-png-data", model="Nanonets_Ocr_S_F16")
+        client.ocr.extract(image=b"fake-png-data", model="LightOnOcr_3_4B_Q8")
         content_type = route.calls.last.request.headers.get("content-type", "")
         assert "multipart/form-data" in content_type
 
@@ -37,7 +37,7 @@ class TestOCRExtract:
         )
         client.ocr.extract(
             image=b"fake-png-data",
-            model="Nanonets_Ocr_S_F16",
+            model="LightOnOcr_3_4B_Q8",
             language="en",
             format="json",
             return_result_in_response=True,
@@ -45,7 +45,7 @@ class TestOCRExtract:
         )
         request = route.calls.last.request
         body = request.content.decode("utf-8", errors="replace")
-        assert "Nanonets_Ocr_S_F16" in body
+        assert "LightOnOcr_3_4B_Q8" in body
         assert "en" in body
         assert "json" in body
 
@@ -54,11 +54,11 @@ class TestOCRExtract:
         route = respx.post(f"{TEST_BASE_URL}/api/v2/images/ocr").mock(
             return_value=httpx.Response(200, json=SUBMIT_RESPONSE)
         )
-        client.ocr.extract(image=b"fake-png-data", model="Nanonets_Ocr_S_F16")
+        client.ocr.extract(image=b"fake-png-data", model="LightOnOcr_3_4B_Q8")
         request = route.calls.last.request
         body = request.content.decode("utf-8", errors="replace")
         assert "language" not in body or body.count("language") == 0
-        assert "Nanonets_Ocr_S_F16" in body
+        assert "LightOnOcr_3_4B_Q8" in body
 
 
 class TestOCRExtractPrice:
@@ -67,7 +67,7 @@ class TestOCRExtractPrice:
         respx.post(f"{TEST_BASE_URL}/api/v2/images/ocr/price").mock(
             return_value=httpx.Response(200, json=PRICE_RESPONSE)
         )
-        price = client.ocr.extract_price(model="Nanonets_Ocr_S_F16", image=b"fake-png-data")
+        price = client.ocr.extract_price(model="LightOnOcr_3_4B_Q8", image=b"fake-png-data")
         assert price.price == 0.003
 
     @respx.mock
@@ -77,10 +77,10 @@ class TestOCRExtractPrice:
         route = respx.post(f"{TEST_BASE_URL}/api/v2/images/ocr/price").mock(
             return_value=httpx.Response(200, json=PRICE_RESPONSE)
         )
-        price = client.ocr.extract_price(model="Nanonets_Ocr_S_F16", width=1024, height=768)
+        price = client.ocr.extract_price(model="LightOnOcr_3_4B_Q8", width=1024, height=768)
         assert price.price == 0.003
         body = json.loads(route.calls.last.request.content)
-        assert body["model"] == "Nanonets_Ocr_S_F16"
+        assert body["model"] == "LightOnOcr_3_4B_Q8"
         assert body["width"] == 1024
         assert body["height"] == 768
 
@@ -89,7 +89,7 @@ class TestOCRExtractPrice:
         route = respx.post(f"{TEST_BASE_URL}/api/v2/images/ocr/price").mock(
             return_value=httpx.Response(200, json=PRICE_RESPONSE)
         )
-        client.ocr.extract_price(model="Nanonets_Ocr_S_F16", image=b"fake")
+        client.ocr.extract_price(model="LightOnOcr_3_4B_Q8", image=b"fake")
         content_type = route.calls.last.request.headers.get("content-type", "")
         assert "multipart/form-data" in content_type
 
@@ -98,7 +98,7 @@ class TestOCRExtractPrice:
         route = respx.post(f"{TEST_BASE_URL}/api/v2/images/ocr/price").mock(
             return_value=httpx.Response(200, json=PRICE_RESPONSE)
         )
-        client.ocr.extract_price(model="Nanonets_Ocr_S_F16", width=512, height=512)
+        client.ocr.extract_price(model="LightOnOcr_3_4B_Q8", width=512, height=512)
         content_type = route.calls.last.request.headers.get("content-type", "")
         assert "application/json" in content_type
 
@@ -110,7 +110,7 @@ class TestAsyncOCR:
         respx.post(f"{TEST_BASE_URL}/api/v2/images/ocr").mock(
             return_value=httpx.Response(200, json=SUBMIT_RESPONSE)
         )
-        job = await async_client.ocr.extract(image=b"data", model="Nanonets_Ocr_S_F16")
+        job = await async_client.ocr.extract(image=b"data", model="LightOnOcr_3_4B_Q8")
         assert job.request_id == "ocr-uuid-123"
 
     @respx.mock
@@ -119,5 +119,5 @@ class TestAsyncOCR:
         respx.post(f"{TEST_BASE_URL}/api/v2/images/ocr/price").mock(
             return_value=httpx.Response(200, json=PRICE_RESPONSE)
         )
-        price = await async_client.ocr.extract_price(model="Nanonets_Ocr_S_F16", width=512, height=512)
+        price = await async_client.ocr.extract_price(model="LightOnOcr_3_4B_Q8", width=512, height=512)
         assert price.price == 0.003
