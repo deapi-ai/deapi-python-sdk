@@ -116,6 +116,21 @@ never leaves `base_url` + `/api/v2/`. `AsyncDeapiClient.request()` is the awaita
 sequence of pairs for a repeated multipart field such as `images[]`. The body is sent as given (no
 model-card defaults are filled in).
 
+Helpers for building such requests the way the typed methods do:
+
+```python
+from deapi_sdk import form_bool, webhook_fields, is_sync_transcription_unavailable, is_web_search_unavailable
+
+form_bool(True)                          # "1": a multipart boolean (the API's form validation accepts only "1"/"0")
+webhook_fields(webhook_url, webhook_secret)  # {} or {"webhook_url": ..., "webhook_secret": ...}; ValueError
+                                         # for a secret without a URL or a URL that is not https
+is_sync_transcription_unavailable(exc)   # a 404, or a 422 on `model`, from a synchronous transcription endpoint
+is_web_search_unavailable(exc)           # a 404 from a web search / web contents endpoint
+```
+
+The typed methods already raise `SyncTranscriptionUnavailableError` / `WebSearchUnavailableError`
+for those cases.
+
 ### Model-card defaults
 
 Parameters that depend on the model (`width`, `height`, `steps`, `frames`, `fps`, `seed`, `lang`,

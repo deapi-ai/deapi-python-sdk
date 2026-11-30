@@ -33,7 +33,10 @@ from deapi_sdk._exceptions import (
     ValidationError,
     WebSearchUnavailableError,
     format_error_detail,
+    is_sync_transcription_unavailable,
+    is_web_search_unavailable,
 )
+from deapi_sdk._payload import form_bool, webhook_fields
 from deapi_sdk._polling import AsyncJob, AsyncJobs, Job, Jobs
 from deapi_sdk._realtime import AsyncRealtime, Realtime
 from deapi_sdk._realtime._discovery import parse_websocket_config
@@ -542,6 +545,11 @@ __all__ = [
     "ValidationError",
     "WebSearchUnavailableError",
     "format_error_detail",
+    "is_sync_transcription_unavailable",
+    "is_web_search_unavailable",
+    # Request helpers (for requests built by hand, e.g. with client.request())
+    "form_bool",
+    "webhook_fields",
     # Webhook
     "InvalidSignatureError",
     "WebhookEvent",

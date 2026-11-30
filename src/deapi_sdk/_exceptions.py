@@ -218,6 +218,29 @@ def sync_transcription_unavailable(exc: DeapiError) -> SyncTranscriptionUnavaila
     return None
 
 
+def is_sync_transcription_unavailable(error: BaseException) -> bool:
+    """True when ``error`` (from a synchronous transcription endpoint) means the account has no access.
+
+    Synchronous transcription is in limited availability: an account without access gets a 404, or
+    a 422 on ``model``. The SDK's own ``transcribe_sync()`` and ``transcribe_sync_price()`` already
+    raise ``SyncTranscriptionUnavailableError`` for these; this is for requests sent another way
+    (``client.request()``). Other 422s (the file, the balance) are False.
+    """
+    if isinstance(error, SyncTranscriptionUnavailableError):
+        return True
+    return isinstance(error, DeapiError) and sync_transcription_unavailable(error) is not None
+
+
+def is_web_search_unavailable(error: BaseException) -> bool:
+    """True when ``error`` (from a web search or web contents endpoint) means the account has no access.
+
+    Web search is in limited availability: an account without access gets a 404 on every web
+    endpoint. ``client.web`` already raises ``WebSearchUnavailableError`` for it; this is for requests
+    sent another way. Only meaningful for errors of the web endpoints (any 404 is True).
+    """
+    return isinstance(error, NotFoundError)
+
+
 class RateLimitError(DeapiError):
     """429 — Rate limited."""
 

@@ -30,6 +30,11 @@ Versions follow [Semantic Versioning](https://semver.org/) (pre-1.0: minor versi
   (`message [field: error; field: error]`). The API's 422 message names only the first field error
   (`... (and 1 more error)`), and some answers carry a generic message. `message`, `errors` and the
   exception types are unchanged. `format_error_detail(message, errors)` builds the same text.
+- Public helpers for requests built by hand (e.g. with `client.request()`), the ones the typed
+  methods use: `form_bool()` (a multipart boolean, `"1"`/`"0"`), `webhook_fields()` (the webhook
+  fields of a job, checked locally), `is_sync_transcription_unavailable(exc)` (a 404 or a 422 on
+  `model` from a synchronous transcription endpoint) and `is_web_search_unavailable(exc)` (a 404 from
+  a web endpoint).
 
 ### Changed
 
