@@ -765,7 +765,7 @@ async def handle_webhook(request: Request):
 
 ## Upgrading to 0.8.0
 
-0.8.0 removes nothing, but some behaviour changes (see the
+0.8.0 changes one signature and some behaviour (see the
 [changelog](https://github.com/deapi-ai/deapi-python-sdk/blob/main/CHANGELOG.md) for the full list):
 
 | Before | Now |
@@ -776,6 +776,9 @@ async def handle_webhook(request: Request):
 | `include_ts=False` with `ts_level` / `diarize` was sent as given | `include_ts=True` is sent (the API turns timestamps on for these anyway) |
 | `WebResults.request_id: str`, `cost: float` | `str \| None`, `float \| None` |
 | `images.transform()` sent the card's `width` / `height` | Not sent: the result keeps the source image's size (pass them to resize) |
+| `video.generate_price(prompt=..., seed=..., negative_prompt=...)` | Not taken (the quote endpoint does not take them): `generate_price(model=..., width=..., ...)` |
+| `video.animate()` raised `ValueError` for many reference files | Every file is sent; the API's 422 (`ValidationError`) states its limit |
+| `JobResult.progress` was `0.0` when the response had none | `None` |
 
 ## Upgrading to 0.5.0
 

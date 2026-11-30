@@ -8,7 +8,7 @@ Versions follow [Semantic Versioning](https://semver.org/) (pre-1.0: minor versi
 Integrations that act for many users (one client per request, over a shared connection pool) can now
 do everything through the public API: raw requests, a shared model catalogue cache, a bounded 429
 policy and the request helpers. Several card defaults were fixed (image edits, TTS voice, video
-upscale scale, music quotes).
+upscale scale, music quotes), and the SDK no longer copies API limits it does not need.
 
 ### Breaking changes
 
