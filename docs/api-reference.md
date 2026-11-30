@@ -51,6 +51,9 @@ client = DeapiClient(
     max_retry_after: float | None = None,  # Cap on a 429 Retry-After sleep in seconds (default 60.0)
     http_client: httpx.Client | None = None,  # Share one httpx client (connection pool) across SDK clients
     owns_http_client: bool | None = None,  # Close the injected http_client on close() (default: no)
+    model_cache: ModelCardCache | None = None,  # Model catalogue cache shared by many clients
+                                           # (default: one per client), see "Model-card defaults"
+    model_cache_key: str | None = None,    # Catalogue key in a shared model_cache (default: the API key)
 )
 ```
 
@@ -118,6 +121,36 @@ method signatures. When one is unset, the SDK fills it from the model's `info.de
 `GET /models` (one catalogue request per client, cached) and `seed` defaults to `-1` (random).
 Explicit values always win. Disable with `DeapiClient(fill_model_defaults=False)` or
 `DEAPI_FILL_MODEL_DEFAULTS=0`; the API then applies its own defaults.
+
+The catalogue lives in a `ModelCardCache`. Each client has its own unless one is passed as
+`model_cache`; clients that share a cache fetch each account's catalogue once:
+
+```python
+from deapi_sdk import ModelCardCache
+
+cards = ModelCardCache(
+    *,
+    ttl: float = 300.0,            # seconds before a catalogue is fetched again
+    miss_cooldown: float = 30.0,   # a slug missing from a catalogue at least this old refetches it
+    retry_cooldown: float = 60.0,  # seconds before a failed fetch is tried again
+    max_entries: int = 1000,       # catalogues kept, least recently used evicted first
+    max_unconfirmed: int = 256,    # keys whose catalogue has not loaded yet (kept apart)
+)
+client = AsyncDeapiClient(api_key=user_key, http_client=pool, model_cache=cards)
+```
+
+- One catalogue per key: the API key with `base_url`, or `model_cache_key` when given (e.g. an account
+  id, so an account's keys share one). Accounts can see different models, so a catalogue fetched
+  with one key never fills another key's requests.
+- Keys are stored only as an HMAC under a random per-cache secret, never as given.
+- Only one fetch per key runs at a time (per event loop for async clients, across threads for sync
+  clients); concurrent callers wait for it and reuse the result.
+- Keys whose first fetch has not succeeded are held in a separate pool of `max_unconfirmed`, so many
+  wrong keys cannot evict loaded catalogues.
+- A failed refresh keeps serving the stale catalogue. `len(cards)` counts loaded catalogues;
+  `cards.clear()` forgets them all.
+
+Read the cached catalogue with [`models.cached_list()` / `models.cached_get()`](#resource-models).
 
 ---
 
@@ -705,7 +738,18 @@ response = client.models.list(
 
 models = client.models.list_all(*, inference_types=None, tags=None, sort=None) -> list[ModelInfo]
 model = client.models.get(slug: str) -> ModelInfo | None
+
+# From the client's model cache (the catalogue used for card defaults), no request when fresh
+models = client.models.cached_list() -> list[ModelInfo]
+model = client.models.cached_get(slug: str) -> ModelInfo | None
 ```
+
+`list()`, `list_all()` and `get()` always call the API. `cached_list()` and `cached_get()` read the
+client's [model cache](#model-card-defaults): fetched on first use, refreshed after its `ttl`, shared
+by clients on one `ModelCardCache`. `cached_get()` refetches a catalogue older than `miss_cooldown`
+that lacks the slug, so a model the account just gained is found. Both raise the fetch error (e.g.
+`AuthenticationError`) when no catalogue could be loaded, also during the retry cooldown; a stale
+catalogue is returned when a refresh fails. Treat the returned models as read-only.
 
 `ModelInfo` has `name`, `slug`, `inference_types`, `status`, `tags`, `info` (with `limits`,
 `features`, `defaults`), `loras`, `languages`. Helper properties: `limits`, `features`.

@@ -128,6 +128,28 @@ leave one unset, the SDK fills it from the model's `info.defaults` in `GET /mode
 request per client, then cached), and `seed` defaults to `-1` (random). Explicit values always win.
 Disable with `DeapiClient(fill_model_defaults=False)` or `DEAPI_FILL_MODEL_DEFAULTS=0`.
 
+### Serving many users
+
+A server that acts for many users builds a client per request with that user's key. Share one
+`httpx` connection pool and one `ModelCardCache` between them, so connections are reused and each
+account's model catalogue is fetched once (accounts can see different models, so the cache keeps one
+catalogue per key, stored only as an HMAC):
+
+```python
+import httpx
+from deapi_sdk import AsyncDeapiClient, ModelCardCache
+
+POOL = httpx.AsyncClient(timeout=30.0)
+CARDS = ModelCardCache()
+
+async def handle(user_key: str) -> None:
+    async with AsyncDeapiClient(api_key=user_key, http_client=POOL, model_cache=CARDS) as client:
+        ...  # closing the client leaves the shared pool open
+```
+
+The key goes on each request, never on the shared pool. An empty `api_key` raises instead of
+falling back to `DEAPI_API_KEY`.
+
 ## Usage
 
 ### Image Generation
@@ -447,6 +469,10 @@ client.keys.delete(created.id)
 page = client.models.list(limit=50, page=1, inference_types=["txt2img"], tags=["new"], sort="-created_at")
 everything = client.models.list_all()
 model = client.models.get("Flux1schnell")       # ModelInfo or None
+
+# The catalogue the SDK caches for model-card defaults: no request while it is fresh
+cached = client.models.cached_list()
+model = client.models.cached_get("Flux1schnell")
 ```
 
 `per_page` is a deprecated alias for `limit`.

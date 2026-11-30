@@ -10,6 +10,7 @@ from typing import IO, Any, TypeAlias
 
 import httpx
 
+from deapi_sdk._cards import ModelCardCache, _CardCache
 from deapi_sdk._config import ClientConfig
 from deapi_sdk._constants import ENDPOINTS
 from deapi_sdk._exceptions import (
@@ -49,8 +50,23 @@ RequestFiles: TypeAlias = Mapping[str, FilePart] | Sequence[tuple[str, FilePart]
 class BaseClient:
     """Shared logic for sync and async HTTP clients."""
 
-    def __init__(self, config: ClientConfig) -> None:
+    def __init__(
+        self,
+        config: ClientConfig,
+        *,
+        model_cache: ModelCardCache | None = None,
+        model_cache_key: str | None = None,
+    ) -> None:
         self._config = config
+        # Model catalogue for card defaults: a private one, or a cache shared by many clients
+        # where this client's catalogue is found under an HMAC of its key (see ModelCardCache).
+        self._model_cache = model_cache if model_cache is not None else ModelCardCache(max_entries=1, max_unconfirmed=1)
+        self._model_cache_key = self._model_cache._key_for(config.api_key, config.base_url, model_cache_key)
+
+    @property
+    def _card_cache(self) -> _CardCache:
+        """This client's catalogue in its model cache."""
+        return self._model_cache._entry(self._model_cache_key)
 
     def _resolve_endpoint(self, operation: str) -> str:
         """Resolve an operation name to a full URL."""
@@ -286,8 +302,10 @@ class SyncHTTPClient(BaseClient):
         http_client: httpx.Client | None = None,
         *,
         owns_http_client: bool | None = None,
+        model_cache: ModelCardCache | None = None,
+        model_cache_key: str | None = None,
     ) -> None:
-        super().__init__(config)
+        super().__init__(config, model_cache=model_cache, model_cache_key=model_cache_key)
         self._headers = self._default_headers()
         if http_client is not None:
             self._http = http_client
@@ -445,8 +463,10 @@ class AsyncHTTPClient(BaseClient):
         http_client: httpx.AsyncClient | None = None,
         *,
         owns_http_client: bool | None = None,
+        model_cache: ModelCardCache | None = None,
+        model_cache_key: str | None = None,
     ) -> None:
-        super().__init__(config)
+        super().__init__(config, model_cache=model_cache, model_cache_key=model_cache_key)
         self._headers = self._default_headers()
         if http_client is not None:
             self._http = http_client

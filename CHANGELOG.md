@@ -13,6 +13,15 @@ Versions follow [Semantic Versioning](https://semver.org/) (pre-1.0: minor versi
   (`"images/generations"`); a full URL, a `..` segment, a query or a fragment raises `ValueError`, so the
   key is only ever sent to `base_url`. Returns the parsed JSON body (`{}` when empty), not unwrapped.
   Multipart bodies take `data=` and `files=` (a mapping, or a sequence of pairs for a repeated field).
+- `ModelCardCache`: a model catalogue cache that many clients can share (`model_cache=` on the sync and
+  async clients). A server that builds a client per user over a shared `http_client` fetches each
+  account's catalogue once instead of once per client. It keeps one catalogue per API key and
+  `base_url` (or per `model_cache_key`, e.g. an account id), stored under an HMAC, never the raw key;
+  bounded (`max_entries`, least recently used evicted, with keys that never loaded held apart in
+  `max_unconfirmed`); one fetch per key at a time. `ttl`, `miss_cooldown` and `retry_cooldown` are
+  settings of the cache. Without it every client keeps its own catalogue, as before.
+- `client.models.cached_list()` and `cached_get(slug)`: the models from that cache (no request while
+  it is fresh). They raise the fetch error when no catalogue could be loaded.
 
 ### Changed
 

@@ -7,6 +7,7 @@ from typing import Any
 
 import httpx
 
+from deapi_sdk._cards import ModelCardCache
 from deapi_sdk._client import AsyncHTTPClient, RequestFiles, SyncHTTPClient
 from deapi_sdk._config import ClientConfig
 from deapi_sdk._exceptions import (
@@ -145,6 +146,11 @@ class DeapiClient:
     model card's ``info.defaults`` (one catalogue request per client, cached), and ``seed`` defaults
     to -1 (random) where the API requires it. Pass ``False`` to send exactly what you set.
 
+    ``model_cache``: a :class:`ModelCardCache` shared by many clients, so each account's model
+    catalogue is fetched once for all of them (by default every client keeps its own). Clients
+    on one cache share a catalogue when they have the same API key and ``base_url``, or the same
+    ``model_cache_key`` (e.g. an account id) when one is given.
+
     ``client.chat`` (LLM chat) talks to deAPI's OpenAI-compatible API at ``oai_base_url``
     (env ``DEAPI_OAI_BASE_URL``, default ``https://oai.deapi.ai/v1``) with the same API key.
 
@@ -188,6 +194,8 @@ class DeapiClient:
         oai_base_url: str | None = None,
         http_client: httpx.Client | None = None,
         owns_http_client: bool | None = None,
+        model_cache: ModelCardCache | None = None,
+        model_cache_key: str | None = None,
     ) -> None:
         self._config = ClientConfig.from_env(
             api_key=api_key,
@@ -200,7 +208,11 @@ class DeapiClient:
             oai_base_url=oai_base_url,
         )
         self._http_client = SyncHTTPClient(
-            self._config, http_client, owns_http_client=owns_http_client
+            self._config,
+            http_client,
+            owns_http_client=owns_http_client,
+            model_cache=model_cache,
+            model_cache_key=model_cache_key,
         )
         self._realtime_sessions: weakref.WeakSet[Realtime] = weakref.WeakSet()
         self._attach_resources()
@@ -302,7 +314,8 @@ class DeapiClient:
 class AsyncDeapiClient:
     """Asynchronous deAPI client.
 
-    Takes the same ``fill_model_defaults`` option as :class:`DeapiClient`.
+    Takes the same ``fill_model_defaults``, ``model_cache`` and ``model_cache_key`` options as
+    :class:`DeapiClient`.
 
     Usage::
 
@@ -339,6 +352,8 @@ class AsyncDeapiClient:
         oai_base_url: str | None = None,
         http_client: httpx.AsyncClient | None = None,
         owns_http_client: bool | None = None,
+        model_cache: ModelCardCache | None = None,
+        model_cache_key: str | None = None,
     ) -> None:
         self._config = ClientConfig.from_env(
             api_key=api_key,
@@ -351,7 +366,11 @@ class AsyncDeapiClient:
             oai_base_url=oai_base_url,
         )
         self._http_client = AsyncHTTPClient(
-            self._config, http_client, owns_http_client=owns_http_client
+            self._config,
+            http_client,
+            owns_http_client=owns_http_client,
+            model_cache=model_cache,
+            model_cache_key=model_cache_key,
         )
         self._realtime_sessions: weakref.WeakSet[AsyncRealtime] = weakref.WeakSet()
         self._attach_resources()
@@ -445,6 +464,8 @@ __all__ = [
     # Clients
     "DeapiClient",
     "AsyncDeapiClient",
+    # Model catalogue cache (shared between clients)
+    "ModelCardCache",
     # Jobs
     "Job",
     "AsyncJob",
