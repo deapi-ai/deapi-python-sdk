@@ -451,6 +451,25 @@ model = client.models.get("Flux1schnell")       # ModelInfo or None
 
 `per_page` is a deprecated alias for `limit`.
 
+### Raw requests
+
+`client.request()` calls an endpoint the SDK has no typed method for yet, with the same auth,
+errors and retries as the typed methods, and returns the parsed JSON body as is:
+
+```python
+out = client.request("POST", "images/generations",
+                     json={"prompt": "a cat", "model": "Flux1schnell", "width": 768, "height": 768, "steps": 4, "seed": 1})
+job = client.jobs.get(out["data"]["request_id"])
+
+# Multipart: form fields in data=, files as (field, (filename, content, mime type)) pairs
+client.request("POST", "images/edits", data={"prompt": "...", "model": "..."},
+               files=[("images[]", ("a.png", png_bytes, "image/png"))])
+```
+
+`path` is relative to the API prefix (`/api/v2/`); a full URL, a `..` segment or a query string is
+refused (pass `params=`), so the API key is only ever sent to `base_url`. The body is sent as given:
+no model-card defaults are filled in.
+
 ## Async Usage
 
 Every method has an async equivalent via `AsyncDeapiClient`:

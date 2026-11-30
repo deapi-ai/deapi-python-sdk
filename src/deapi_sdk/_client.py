@@ -59,6 +59,27 @@ class BaseClient:
             raise DeapiError(f"Unknown API operation '{operation}'")
         return f"{self._config.base_url}{self._config.api_prefix}/{path}"
 
+    def _resolve_path(self, path: str) -> str:
+        """Full URL of an API path relative to the version prefix, e.g. ``images/generations``.
+
+        Only a relative path is accepted, so a request can never be pointed at another host (the
+        API key travels with it) or outside the API prefix: an absolute or scheme-relative URL, a
+        ``.`` / ``..`` segment, a query or a fragment is a ``ValueError``. Pass query parameters
+        as ``params``.
+        """
+        if not isinstance(path, str):
+            raise TypeError(f"path must be a str, not {type(path).__name__}")
+        cleaned = path.strip().lstrip("/")
+        if not cleaned:
+            raise ValueError("path is empty")
+        if "://" in cleaned or path.strip().startswith("//") or "\\" in cleaned:
+            raise ValueError(f"path must be relative to the API prefix, not a URL: {path!r}")
+        if "?" in cleaned or "#" in cleaned:
+            raise ValueError(f"path must not contain a query or fragment (use params=): {path!r}")
+        if any(segment in (".", "..") for segment in cleaned.split("/")):
+            raise ValueError(f"path must not contain '.' or '..' segments: {path!r}")
+        return f"{self._config.base_url}{self._config.api_prefix}/{cleaned}"
+
     def _resolve_oai(self, path: str) -> str:
         """Full URL of a path on the OpenAI-compatible API (``oai_base_url``), e.g. ``chat/completions``."""
         return f"{self._config.oai_base_url.rstrip('/')}/{path.lstrip('/')}"
@@ -293,8 +314,9 @@ class SyncHTTPClient(BaseClient):
         data: dict[str, Any] | None = None,
         files: RequestFiles | None = None,
         params: dict[str, Any] | None = None,
+        timeout: float | None = None,
     ) -> Any:
-        response = self._send(method, url, json=json, data=data, files=files, params=params)
+        response = self._send(method, url, json=json, data=data, files=files, params=params, timeout=timeout)
         return self._parse_success(response)
 
     def request_response(
@@ -451,8 +473,11 @@ class AsyncHTTPClient(BaseClient):
         data: dict[str, Any] | None = None,
         files: RequestFiles | None = None,
         params: dict[str, Any] | None = None,
+        timeout: float | None = None,
     ) -> Any:
-        response = await self._send(method, url, json=json, data=data, files=files, params=params)
+        response = await self._send(
+            method, url, json=json, data=data, files=files, params=params, timeout=timeout
+        )
         return self._parse_success(response)
 
     async def request_response(

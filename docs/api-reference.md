@@ -54,6 +54,9 @@ client = DeapiClient(
 )
 ```
 
+`api_key` falls back to `DEAPI_API_KEY` only when it is omitted (`None`): an explicit empty key is
+a `ValueError`, so a server building a client per user never sends its own key instead.
+
 API keys look like `sk-dp-<id>-<secret>`; older `<id>|<secret>` keys keep working. Keys have a
 role: ADMIN keys can use every endpoint, API keys get 403 `insufficient_permissions` on balance,
 account and key-management endpoints.
@@ -62,6 +65,7 @@ account and key-management endpoints.
 |--------|---------|-------------|
 | `client.balance()` | `Balance` | Account balance (ADMIN key) |
 | `client.websocket_config()` | `WebSocketConfig` | Realtime WebSocket parameters of the account (`GET /websocket`, any key) |
+| `client.request(method, path, ...)` | `Any` | Raw request to any endpoint, see [Raw requests](#raw-requests) |
 | `client.close()` | `None` | Close the HTTP connection |
 
 **Resources:** `images`, `audio`, `video`, `transcription`, `chat`, `web`, `embeddings`, `ocr`, `prompts`,
@@ -82,6 +86,29 @@ from deapi_sdk import AsyncDeapiClient
 async with AsyncDeapiClient() as client:
     balance = await client.balance()
 ```
+
+### Raw requests
+
+```python
+client.request(
+    method: str,                           # "GET", "POST", ... (case-insensitive)
+    path: str,                             # relative to /api/v2/, e.g. "images/generations", "jobs/<id>"
+    *,
+    json: dict[str, Any] | None = None,    # JSON body
+    data: dict[str, Any] | None = None,    # form fields (multipart with files=)
+    files: RequestFiles | None = None,     # deapi_sdk.RequestFiles: {field: part} or [(field, part), ...]; part = content or
+                                           # (filename, content[, mime type[, headers]]), content = bytes | IO[bytes]
+    params: dict[str, Any] | None = None,  # query string
+    timeout: float | None = None,          # overrides the client's timeout for this request
+) -> Any                                   # parsed JSON body ({} when empty); nothing is unwrapped
+```
+
+For endpoints that have no typed method yet. Auth, error mapping (see [Exceptions](#exceptions)) and
+the [Retry policy](#retry-policy) are those of the typed methods. A path that is a full or
+scheme-relative URL, has a `.` / `..` segment, a query or a fragment raises `ValueError`, so a request
+never leaves `base_url` + `/api/v2/`. `AsyncDeapiClient.request()` is the awaitable twin. Use a
+sequence of pairs for a repeated multipart field such as `images[]`. The body is sent as given (no
+model-card defaults are filled in).
 
 ### Model-card defaults
 

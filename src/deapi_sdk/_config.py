@@ -44,7 +44,14 @@ class ClientConfig:
         max_retry_after: float | None = None,
         oai_base_url: str | None = None,
     ) -> ClientConfig:
-        resolved_key = (api_key or os.environ.get("DEAPI_API_KEY", "")).strip()
+        if api_key is not None:
+            # An explicit key is used as given, never replaced by DEAPI_API_KEY: a server building
+            # a client per user must not fall back to its own key when a user's key is empty.
+            resolved_key = api_key.strip()
+            if not resolved_key:
+                raise ValueError("api_key is empty. Pass a deAPI API key, or omit api_key to read DEAPI_API_KEY.")
+        else:
+            resolved_key = os.environ.get("DEAPI_API_KEY", "").strip()
         if not resolved_key:
             raise ValueError(
                 "API key is required. Pass api_key= or set the DEAPI_API_KEY environment variable."

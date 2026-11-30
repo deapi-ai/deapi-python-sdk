@@ -3,6 +3,23 @@
 All notable changes to this project are documented in this file.
 Versions follow [Semantic Versioning](https://semver.org/) (pre-1.0: minor versions may contain breaking changes).
 
+## [Unreleased]
+
+### Added
+
+- `client.request(method, path, *, json=None, data=None, files=None, params=None, timeout=None)` on the
+  sync and async clients: a raw request to any endpoint (for endpoints without a typed method yet),
+  with the typed methods' auth, error mapping and retry policy. `path` is relative to the API prefix
+  (`"images/generations"`); a full URL, a `..` segment, a query or a fragment raises `ValueError`, so the
+  key is only ever sent to `base_url`. Returns the parsed JSON body (`{}` when empty), not unwrapped.
+  Multipart bodies take `data=` and `files=` (a mapping, or a sequence of pairs for a repeated field).
+
+### Changed
+
+- An explicit empty `api_key` (`""` or whitespace) now raises `ValueError` instead of falling back to
+  `DEAPI_API_KEY`; the environment is read only when `api_key` is omitted. A server that builds a client
+  per user can no longer send its own key for a user whose key is empty.
+
 ## [0.7.0] - 2026-11-30
 
 ### Added

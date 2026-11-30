@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 
-from deapi_sdk._client import AsyncHTTPClient, SyncHTTPClient
+from deapi_sdk._client import AsyncHTTPClient, RequestFiles, SyncHTTPClient
 from deapi_sdk._config import ClientConfig
 from deapi_sdk._exceptions import (
     AccountSuspendedError,
@@ -208,6 +208,42 @@ class DeapiClient:
     def _attach_resources(self) -> None:
         _attach_resources_sync(self)
 
+    def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        json: dict[str, Any] | None = None,
+        data: dict[str, Any] | None = None,
+        files: RequestFiles | None = None,
+        params: dict[str, Any] | None = None,
+        timeout: float | None = None,
+    ) -> Any:
+        """Send a raw request to any deAPI endpoint and return the parsed JSON body.
+
+        For endpoints the SDK has no typed method for yet. ``path`` is relative to the API version
+        prefix (``"images/generations"`` is sent to ``{base_url}/api/v2/images/generations``); a
+        full URL, a ``..`` segment, a query or a fragment is a ``ValueError`` (pass ``params``).
+        ``json`` is a JSON body; ``data`` (form fields) with ``files`` a multipart body, where
+        ``files`` is a mapping or a sequence of ``(field, part)`` pairs as httpx takes them (a
+        repeated field such as ``images[]`` needs the sequence). ``timeout`` overrides the
+        client's for this request.
+
+        Auth, errors and retries are those of the typed methods: an error status raises the
+        matching :class:`DeapiError` subclass, ``GET`` is retried on 429, 5xx and network
+        errors, every other method only on 429 or a connection that was never established.
+        An empty 2xx body returns ``{}``; nothing is unwrapped (``data`` stays in the result).
+        """
+        return self._http_client.request(
+            method.upper(),
+            self._http_client._resolve_path(path),
+            json=json,
+            data=data,
+            files=files,
+            params=params,
+            timeout=timeout,
+        )
+
     def balance(self) -> Balance:
         """Get current account balance."""
         url = self._http_client._resolve_endpoint("balance")
@@ -323,6 +359,32 @@ class AsyncDeapiClient:
     def _attach_resources(self) -> None:
         _attach_resources_async(self)
 
+    async def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        json: dict[str, Any] | None = None,
+        data: dict[str, Any] | None = None,
+        files: RequestFiles | None = None,
+        params: dict[str, Any] | None = None,
+        timeout: float | None = None,
+    ) -> Any:
+        """Send a raw request to any deAPI endpoint and return the parsed JSON body.
+
+        Async twin of :meth:`DeapiClient.request`: same ``path`` rules, body options, errors and
+        retries as the typed methods.
+        """
+        return await self._http_client.request(
+            method.upper(),
+            self._http_client._resolve_path(path),
+            json=json,
+            data=data,
+            files=files,
+            params=params,
+            timeout=timeout,
+        )
+
     async def balance(self) -> Balance:
         """Get current account balance."""
         url = self._http_client._resolve_endpoint("balance")
@@ -411,6 +473,7 @@ __all__ = [
     "ModelInfo",
     "ModelsResponse",
     "PriceResult",
+    "RequestFiles",
     "WebSocketConfig",
     "WebSocketConnection",
     # Results
