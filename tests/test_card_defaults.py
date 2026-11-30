@@ -249,7 +249,7 @@ class TestVideoAudio:
         price = _post("videos/generations/price", PRICE)
         with _client() as c:
             c.video.generate(prompt="p", model="Ltx")
-            c.video.generate_price(prompt="p", model="Ltx")
+            c.video.generate_price(model="Ltx")
         assert _json(gen) == {"prompt": "p", "model": "Ltx", "width": 512, "height": 512,
                               "frames": 97, "fps": 24, "steps": 20, "seed": -1}
         assert "seed" not in _json(price) and _json(price)["fps"] == 24

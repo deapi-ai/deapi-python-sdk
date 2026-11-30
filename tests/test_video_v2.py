@@ -77,8 +77,13 @@ class TestGenerate:
     @respx.mock
     def test_price_minimal(self, client: DeapiClient) -> None:
         route = respx.post(f"{V2}/videos/generations/price").mock(return_value=httpx.Response(200, json=PRICE))
-        assert client.video.generate_price(prompt="p", model="m", frames=40).price == 0.5
-        assert json.loads(route.calls.last.request.content) == {"prompt": "p", "model": "m", "frames": 40}
+        assert client.video.generate_price(model="m", frames=40).price == 0.5
+        assert json.loads(route.calls.last.request.content) == {"model": "m", "frames": 40}
+
+    def test_price_takes_no_prompt(self, client: DeapiClient) -> None:
+        # The quote endpoint takes no prompt, seed or negative prompt.
+        with pytest.raises(TypeError):
+            client.video.generate_price(prompt="p", model="m")  # type: ignore[call-arg]
 
 
 class TestAnimateReferences:

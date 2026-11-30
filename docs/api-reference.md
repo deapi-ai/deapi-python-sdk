@@ -353,6 +353,9 @@ job = client.video.generate(
 ) -> Job
 ```
 
+`generate_price()` takes what the quote endpoint takes: `model`, `width`, `height`, `frames`, `fps`,
+`steps`, `guidance` (no `prompt`, `seed` or `negative_prompt`); the card fills it as for `generate()`.
+
 ### `animate()`
 
 Image-to-video. Two input modes, pick one:

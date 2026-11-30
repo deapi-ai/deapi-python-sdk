@@ -66,7 +66,7 @@ CASES: list[tuple[str, str, str, tuple[str, ...], Call, Call]] = [
      lambda c, m: c.images.transform_price(prompt="a cat", model=m)),  # JSON quote without the file
     ("txt2video", "videos/generations", "videos/generations/price", VIDEO,
      lambda c, m: c.video.generate(prompt="waves", model=m),
-     lambda c, m: c.video.generate_price(prompt="waves", model=m)),
+     lambda c, m: c.video.generate_price(model=m)),
     ("img2video", "videos/animations", "videos/animations/price", VIDEO,
      lambda c, m: c.video.animate(prompt="waves", model=m, first_frame_image=PNG),
      lambda c, m: c.video.animate_price(model=m)),

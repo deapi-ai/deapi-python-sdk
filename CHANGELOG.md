@@ -31,6 +31,9 @@ Pre-1.0, so a minor release. Details in Changed and Fixed below.
   `0.0`), so "no progress reported" can be told from 0.
 - `video.animate()` no longer refuses many reference files locally (`ValueError`); the API's 422
   (`ValidationError`) states its limit.
+- `video.generate_price()` takes what the quote endpoint takes: `model`, `width`, `height`, `frames`,
+  `fps`, `steps`, `guidance`. `prompt`, `seed` and `negative_prompt` are gone (the endpoint does not
+  take them and they do not change the price); passing them is a `TypeError`.
 
 ### Added
 
@@ -95,6 +98,9 @@ Pre-1.0, so a minor release. Details in Changed and Fixed below.
 - `video.animate()` no longer checks the number of `ref_images` / `ref_videos` / `ref_audios`
   against copies of the API's limits; every file is sent and the API's 422 states its limit (the
   model card lists `max_ref_images`, `max_ref_videos`, `max_ref_audios`, `max_ref_files`).
+- `video.generate_price()` no longer requires a `prompt`, which its endpoint does not take; its
+  parameters are now the endpoint's (`model`, `width`, `height`, `frames`, `fps`, `steps`,
+  `guidance`), filled from the card exactly as for `generate()`.
 
 ### Fixed
 

@@ -62,29 +62,26 @@ class Video:
     def generate_price(
         self,
         *,
-        prompt: str,
         model: str,
         width: int | None = None,
         height: int | None = None,
-        steps: int | None = None,
-        seed: int | None = None,
         frames: int | None = None,
         fps: int | None = None,
-        negative_prompt: str | None = None,
+        steps: int | None = None,
         guidance: float | None = None,
     ) -> PriceResult:
         """Calculate price for text-to-video generation.
 
-        Unset ``width``, ``height``, ``frames`` and ``fps`` are taken from the model's
-        ``info.defaults`` (one catalogue request per
-        client, cached; disable with ``fill_model_defaults=False``).
+        Takes what the quote endpoint takes: the model and the output settings (no prompt, seed or
+        negative prompt, which do not change the price). Unset ``width``, ``height``, ``frames``,
+        ``fps`` and ``steps`` are filled from the model card exactly as for ``generate()`` (one
+        catalogue request per client, cached; disable with ``fill_model_defaults=False``).
         """
         url = self._client._resolve_endpoint("txt2video_price")
-        payload = _build_txt2video_payload(
-            prompt=prompt, model=model, width=width, height=height,
-            steps=steps, seed=seed, frames=frames, fps=fps,
-            negative_prompt=negative_prompt, guidance=guidance,
-        )
+        payload = drop_none({
+            "model": model, "width": width, "height": height,
+            "frames": frames, "fps": fps, "steps": steps, "guidance": guidance,
+        })
         payload = fill_payload(self._client, payload, VIDEO_KEYS)
         resp = self._client.post(url, json=payload)
         return PriceResult.model_validate(resp.get("data", resp))
@@ -436,29 +433,26 @@ class AsyncVideo:
     async def generate_price(
         self,
         *,
-        prompt: str,
         model: str,
         width: int | None = None,
         height: int | None = None,
-        steps: int | None = None,
-        seed: int | None = None,
         frames: int | None = None,
         fps: int | None = None,
-        negative_prompt: str | None = None,
+        steps: int | None = None,
         guidance: float | None = None,
     ) -> PriceResult:
         """Calculate price for text-to-video generation.
 
-        Unset ``width``, ``height``, ``frames`` and ``fps`` are taken from the model's
-        ``info.defaults`` (one catalogue request per
-        client, cached; disable with ``fill_model_defaults=False``).
+        Takes what the quote endpoint takes: the model and the output settings (no prompt, seed or
+        negative prompt, which do not change the price). Unset ``width``, ``height``, ``frames``,
+        ``fps`` and ``steps`` are filled from the model card exactly as for ``generate()`` (one
+        catalogue request per client, cached; disable with ``fill_model_defaults=False``).
         """
         url = self._client._resolve_endpoint("txt2video_price")
-        payload = _build_txt2video_payload(
-            prompt=prompt, model=model, width=width, height=height,
-            steps=steps, seed=seed, frames=frames, fps=fps,
-            negative_prompt=negative_prompt, guidance=guidance,
-        )
+        payload = drop_none({
+            "model": model, "width": width, "height": height,
+            "frames": frames, "fps": fps, "steps": steps, "guidance": guidance,
+        })
         payload = await afill_payload(self._client, payload, VIDEO_KEYS)
         resp = await self._client.post(url, json=payload)
         return PriceResult.model_validate(resp.get("data", resp))
