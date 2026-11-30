@@ -7,7 +7,7 @@ from deapi_sdk._cards import UPSCALE_KEYS, VIDEO_KEYS, afill_payload, fill_paylo
 from deapi_sdk._client import AsyncHTTPClient, SyncHTTPClient
 from deapi_sdk._download import adownload_text, download_text
 from deapi_sdk._exceptions import DeapiError
-from deapi_sdk._files import FileInput, normalize_file
+from deapi_sdk._files import FileInput, is_file_tuple, normalize_file
 from deapi_sdk._payload import drop_none, form_bool, webhook_fields
 from deapi_sdk._polling import AsyncJob, Job
 from deapi_sdk.types.common import JobResult, PriceResult
@@ -766,6 +766,8 @@ class AsyncVideo:
 def _as_list(items: Any) -> list[Any]:
     if items is None:
         return []
+    if is_file_tuple(items):  # one (filename, content[, content_type]) file, not a list of files
+        return [items]
     if isinstance(items, (list, tuple)):
         return list(items)
     return [items]

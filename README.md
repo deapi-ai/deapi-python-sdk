@@ -27,7 +27,7 @@ Generate images, videos, audio, transcriptions, embeddings, and more — all thr
 - **Model-card defaults** — `width`, `height`, `steps`, `fps`, `seed`, ... are optional; the SDK fills them from the model card
 - **Type-safe** — full type hints, Pydantic v2 models, `py.typed` marker
 - **Webhook verification** — HMAC-SHA256 signature validation utility
-- **File flexibility** — accepts `Path` objects, bytes, or binary file objects (never a bare `str` path)
+- **File flexibility** — accepts `Path` objects, bytes, binary file objects or `(filename, content[, content_type])` tuples (never a bare `str` path)
 
 ## Installation
 

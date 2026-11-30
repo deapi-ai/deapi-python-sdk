@@ -60,6 +60,10 @@ Pre-1.0, so a minor release. Details in Changed and Fixed below.
   fields of a job, checked locally), `is_sync_transcription_unavailable(exc)` (a 404 or a 422 on
   `model` from a synchronous transcription endpoint) and `is_web_search_unavailable(exc)` (a 404 from
   a web endpoint).
+- File parameters (`FileInput`) also take a `(filename, content)` or `(filename, content,
+  content_type)` tuple, as httpx does: content is `bytes` or a binary file object; without a content
+  type (or with `None`) it is guessed from the filename's extension. The filename is only a label;
+  nothing is read from disk. A single tuple passed to a list parameter (`ref_images=`) is one file.
 
 ### Changed
 

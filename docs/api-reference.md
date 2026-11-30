@@ -177,7 +177,10 @@ Read the cached catalogue with [`models.cached_list()` / `models.cached_get()`](
 
 ## Conventions
 
-- `FileInput` is `Path`, `bytes` or a binary file object. A plain `str` is rejected (wrap a path in
+- `FileInput` is `Path`, `bytes`, a binary file object, or a `(filename, content)` /
+  `(filename, content, content_type)` tuple as httpx takes it (content `bytes` or a binary file
+  object; without a content type, or with `None`, it is guessed from the filename's extension; the
+  filename is only a label, nothing is read from disk). A plain `str` is rejected (wrap a path in
   `Path(...)`), so untrusted input can never make the SDK read a local file.
 - Every job method returns a `Job` and has a `*_price` counterpart returning `PriceResult`. Price
   methods take the same model parameters (not `webhook_*`). The `enhance_prompt` fee is billed on
