@@ -268,6 +268,43 @@ class TestTranscribeSyncPrice:
         with pytest.raises(SyncTranscriptionUnavailableError):
             client.transcription.transcribe_sync_price(duration_seconds=5)
 
+    @respx.mock
+    def test_price_too_long_duration_points_to_create_price(self, client: DeapiClient) -> None:
+        message = "The duration seconds field must not be greater than 60."
+        body = {"message": message, "errors": {"duration_seconds": [message]}}
+        respx.post(SYNC_PRICE_URL).mock(return_value=httpx.Response(422, json=body))
+
+        with pytest.raises(ValidationError) as info:
+            client.transcription.transcribe_sync_price(duration_seconds=600)
+
+        assert type(info.value) is ValidationError
+        assert info.value.message.startswith(message)
+        assert "short audio clips" in info.value.message
+        assert "client.transcription.create_price()" in info.value.message
+        assert info.value.errors == {"duration_seconds": [message]}
+        assert info.value.body == body
+        assert isinstance(info.value.__cause__, ValidationError)
+
+    @respx.mock
+    def test_price_too_long_file_points_to_create_price(self, client: DeapiClient) -> None:
+        message = "The audio is 66.0 s long; synchronous transcription takes up to 60 s."
+        respx.post(SYNC_PRICE_URL).mock(return_value=httpx.Response(
+            422, json={"message": message, "errors": {"source_file": [message]}},
+        ))
+        with pytest.raises(ValidationError) as info:
+            client.transcription.transcribe_sync_price(source_file=b"a")
+        assert "client.transcription.create_price()" in info.value.message
+
+    @respx.mock
+    async def test_async_price_too_long_duration(self, async_client: AsyncDeapiClient) -> None:
+        message = "The duration seconds field must not be greater than 60."
+        respx.post(SYNC_PRICE_URL).mock(return_value=httpx.Response(
+            422, json={"message": message, "errors": {"duration_seconds": [message]}},
+        ))
+        with pytest.raises(ValidationError) as info:
+            await async_client.transcription.transcribe_sync_price(duration_seconds=600)
+        assert "client.transcription.create_price()" in info.value.message
+
 
 class TestAsyncTranscribeSync:
     @respx.mock

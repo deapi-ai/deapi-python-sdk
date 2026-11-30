@@ -53,6 +53,10 @@ Versions follow [Semantic Versioning](https://semver.org/) (pre-1.0: minor versi
   kept only when the language lists it, otherwise the language's first voice is sent; a language the
   model does not list, or one without voices, gets no voice. Models without a language list behave as
   before. Applies to `audio.synthesize()` and `synthesize_price()`.
+- `transcription.transcribe_sync_price()`: a quote refused because the audio is too long now gets
+  the same pointer to the regular transcription as `transcribe_sync()`, also when it was quoted from
+  `duration_seconds` (a 422 on `duration_seconds`, not only on `source_file`). The pointer names
+  `create_price()`; the error stays a `ValidationError` with the API's message, `errors` and `body`.
 
 ## [0.7.0] - 2026-11-30
 

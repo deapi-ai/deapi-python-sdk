@@ -14,11 +14,18 @@ from deapi_sdk.types.transcription import SyncTranscriptionResult
 
 # The model used by ``transcribe_sync()`` unless another is passed.
 SYNC_TRANSCRIPTION_MODEL = "FluidSpeechPro"
-# Appended to a 422 on ``source_file``; the API message itself states the current limit.
+# Appended to a 422 on the audio (``source_file``, or ``duration_seconds`` on a quote); the API
+# message itself states the current limit. The wording differs between endpoints, so the field
+# is matched, never the text.
 _SYNC_LIMIT_HINT = (
     "Fast transcription is for short audio clips; "
     "for longer audio use the regular transcription, client.transcription.create()."
 )
+_SYNC_PRICE_LIMIT_HINT = (
+    "Fast transcription is for short audio clips; "
+    "for longer audio quote the regular transcription, client.transcription.create_price()."
+)
+_LIMITED_FIELDS = ("source_file", "duration_seconds")
 
 
 def _transcription_fields(
@@ -153,20 +160,25 @@ def _build_sync_price(
     return {"files": parts}
 
 
-def _raise_sync_error(exc: NotFoundError | ValidationError) -> None:
+def _raise_sync_error(exc: NotFoundError | ValidationError, hint: str = _SYNC_LIMIT_HINT) -> None:
     """Re-raise a synchronous-transcription error in its more useful form; otherwise return.
 
-    A 404 or a 422 on ``model`` becomes ``SyncTranscriptionUnavailableError``. A 422 on
-    ``source_file`` (audio too long, file too large or unreadable) stays a ``ValidationError``:
-    the API message (which states the current limit) is kept and followed by a pointer to
-    ``create()`` for longer audio; ``errors`` and ``body`` are unchanged.
+    A 404 or a 422 on ``model`` becomes ``SyncTranscriptionUnavailableError``. A 422 on the audio
+    (``source_file``: too long, too large or unreadable; ``duration_seconds`` on a quote: too long)
+    stays a ``ValidationError``: the API message (which states the current limit) is kept and
+    followed by ``hint``, a pointer to the regular transcription for longer audio; ``errors`` and
+    ``body`` are unchanged.
     """
     unavailable = sync_transcription_unavailable(exc)
     if unavailable is not None:
         raise unavailable from exc
-    if type(exc) is ValidationError and "source_file" in exc.errors and "create()" not in exc.message:
+    if (
+        type(exc) is ValidationError
+        and any(field in exc.errors for field in _LIMITED_FIELDS)
+        and hint not in exc.message
+    ):
         raise ValidationError(
-            f"{exc.message} {_SYNC_LIMIT_HINT}",
+            f"{exc.message} {hint}",
             status_code=exc.status_code, body=exc.body, code=exc.code, errors=exc.errors,
         ) from exc
 
@@ -326,13 +338,15 @@ class Transcription:
 
         Quotes from the file or from ``duration_seconds`` (not both); billed per second of audio.
         For longer audio quote the regular transcription with ``create_price()``. Raises
-        ``SyncTranscriptionUnavailableError`` like ``transcribe_sync()``.
+        ``SyncTranscriptionUnavailableError`` like ``transcribe_sync()``. Audio over the API's
+        limits (a ``source_file`` or a ``duration_seconds`` that is too long) is a
+        ``ValidationError`` with the API's message, followed by a pointer to ``create_price()``.
         """
         kwargs = _build_sync_price(model=model, source_file=source_file, duration_seconds=duration_seconds)
         try:
             resp = self._client.post(self._client._resolve_endpoint("transcribe_sync_price"), **kwargs)
         except (NotFoundError, ValidationError) as exc:
-            _raise_sync_error(exc)
+            _raise_sync_error(exc, _SYNC_PRICE_LIMIT_HINT)
             raise
         return PriceResult.model_validate(resp.get("data", resp))
 
@@ -447,7 +461,7 @@ class AsyncTranscription:
         try:
             resp = await self._client.post(self._client._resolve_endpoint("transcribe_sync_price"), **kwargs)
         except (NotFoundError, ValidationError) as exc:
-            _raise_sync_error(exc)
+            _raise_sync_error(exc, _SYNC_PRICE_LIMIT_HINT)
             raise
         return PriceResult.model_validate(resp.get("data", resp))
 
