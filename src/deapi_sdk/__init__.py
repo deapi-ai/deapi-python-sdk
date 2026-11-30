@@ -32,6 +32,7 @@ from deapi_sdk._exceptions import (
     SyncTranscriptionUnavailableError,
     ValidationError,
     WebSearchUnavailableError,
+    format_error_detail,
 )
 from deapi_sdk._polling import AsyncJob, AsyncJobs, Job, Jobs
 from deapi_sdk._realtime import AsyncRealtime, Realtime
@@ -540,6 +541,7 @@ __all__ = [
     "SyncTranscriptionUnavailableError",
     "ValidationError",
     "WebSearchUnavailableError",
+    "format_error_detail",
     # Webhook
     "InvalidSignatureError",
     "WebhookEvent",

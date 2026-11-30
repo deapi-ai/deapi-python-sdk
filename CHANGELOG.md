@@ -26,6 +26,10 @@ Versions follow [Semantic Versioning](https://semver.org/) (pre-1.0: minor versi
   again (default: `max_retries`, as before; `0` raises the first 429). `GET` is not affected. With a
   small `max_retry_after`, a server whose callers time out can bound the wait of a paid request and
   report `RateLimitError.retry_after` instead.
+- `DeapiError.detail`: the message followed by every field error the API listed
+  (`message [field: error; field: error]`). The API's 422 message names only the first field error
+  (`... (and 1 more error)`), and some answers carry a generic message. `message`, `errors` and the
+  exception types are unchanged. `format_error_detail(message, errors)` builds the same text.
 
 ### Changed
 

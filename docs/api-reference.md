@@ -1027,8 +1027,14 @@ DeapiError                              # .message  .status_code  .body  .code
 |-----------|---------|
 | `code` | Machine-readable code from the API body (`None` if absent) |
 | `status_code` | HTTP status (`None` for `NetworkError` / `JobTimeoutError`) |
-| `message` | Human-readable message |
+| `message` | Human-readable message, as the API sent it |
+| `detail` | `message` plus every field error in the body: `message [field: error; field: error]` |
 | `body` | Parsed response body, if any |
+
+The API's 422 message repeats only the first field error (`... (and 1 more error)`) and some
+answers carry a generic message, so show `detail` to a person or an LLM: it lists every field error
+(and is just `message` when the body lists none, or only the one `message` already states).
+`format_error_detail(message, errors)` builds the same text from a `{field: [messages]}` mapping.
 
 Specific attributes:
 

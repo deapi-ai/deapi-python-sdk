@@ -377,3 +377,57 @@ class TestAsyncParity:
                 assert route4.call_count == 1
         finally:
             await client.close()
+
+
+class TestErrorDetail:
+    """``detail``: the message with every field error, for callers that show errors to a person or an LLM."""
+
+    @respx.mock
+    def test_422_lists_every_field_error(self) -> None:
+        body = {
+            "message": "The width field must be at least 256. (and 1 more error)",
+            "errors": {
+                "width": ["The width field must be at least 256."],
+                "steps": ["The steps field must not be greater than 4."],
+            },
+        }
+        respx.get(BALANCE_URL).mock(return_value=httpx.Response(422, json=body))
+        with _v2() as client, pytest.raises(ValidationError) as info:
+            client.balance()
+        exc = info.value
+        assert type(exc) is ValidationError  # the exception type is unchanged
+        assert exc.message == body["message"]  # and so is the message
+        assert exc.detail == (
+            "The width field must be at least 256. (and 1 more error) "
+            "[width: The width field must be at least 256.; steps: The steps field must not be greater than 4.]"
+        )
+
+    def test_single_error_already_in_message_is_not_repeated(self) -> None:
+        exc = ValidationError("The prompt field is required.", errors={"prompt": ["The prompt field is required."]})
+        assert exc.detail == "The prompt field is required."
+
+    def test_generic_message_gets_the_cause(self) -> None:
+        exc = ValidationError("The given data was invalid.", errors={"lang": ["This language is not supported."]})
+        assert exc.detail == "The given data was invalid. [lang: This language is not supported.]"
+
+    def test_no_errors_is_the_message(self) -> None:
+        assert ValidationError("Bad.").detail == "Bad."
+        assert DeapiError("Boom", status_code=500, body={"message": "Boom"}).detail == "Boom"
+
+    def test_errors_in_the_body_of_another_status(self) -> None:
+        exc = DeapiError("Bad request.", status_code=400, body={"errors": {"model": "Unknown model."}})
+        assert exc.detail == "Bad request. [model: Unknown model.]"
+
+    def test_list_without_field_names(self) -> None:
+        exc = ValidationError("Invalid.", errors=["first problem", "second problem"])
+        assert exc.detail == "Invalid. [first problem; second problem]"
+
+    def test_insufficient_balance_keeps_its_type(self) -> None:
+        exc = InsufficientBalanceError("Not enough balance.", errors={"balance": ["Not enough balance."]})
+        assert isinstance(exc, ValidationError) and exc.detail == "Not enough balance."
+
+    def test_format_error_detail_is_public(self) -> None:
+        from deapi_sdk import format_error_detail
+
+        assert format_error_detail("Invalid.", {"a": ["x"], "b": ["y", "z"]}) == "Invalid. [a: x; b: y; b: z]"
+        assert format_error_detail("Invalid.", None) == "Invalid."

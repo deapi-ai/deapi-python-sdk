@@ -629,7 +629,8 @@ See [`examples/realtime_status.py`](https://github.com/deapi-ai/deapi-python-sdk
 ## Error Handling
 
 Every exception derives from `DeapiError` and carries `.code` (the API's machine-readable code, or
-`None`), `.status_code`, `.message` and `.body`.
+`None`), `.status_code`, `.message` and `.body`. `.detail` is the message followed by every field
+error the API listed (a 422 message names only the first one): show it to a person or an LLM.
 
 ```
 DeapiError
@@ -672,7 +673,7 @@ except IpNotAllowedError:
 except InsufficientPermissionsError:
     print("Use an ADMIN key for this endpoint")
 except ValidationError as e:
-    print(e.message, e.errors)
+    print(e.detail)   # "message [field: error; field: error]"; e.errors is the dict
 except RateLimitError as e:
     print(f"Rate limited, retry in {e.retry_after}s ({e.limit_type})")
 except JobTimeoutError as e:

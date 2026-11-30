@@ -26,6 +26,36 @@ class DeapiError(Exception):
             code = body["code"]
         self.code = code
 
+    @property
+    def detail(self) -> str:
+        """``message`` followed by every field error the API listed, for showing to a person or an LLM.
+
+        The API's own 422 message repeats only the first field error ("... (and 1 more error)"), and
+        some answers carry a generic message, so the cause is in ``errors``. ``detail`` reads
+        ``message [field: error; field: error]``; it is just ``message`` when the body lists no field
+        errors, or only the one ``message`` already states. ``message`` itself is unchanged.
+        """
+        errors = getattr(self, "errors", None)
+        if not isinstance(errors, dict) or not errors:
+            errors = _normalize_errors(self.body.get("errors")) if isinstance(self.body, dict) else {}
+        return format_error_detail(self.message, errors)
+
+
+def format_error_detail(message: str, errors: dict[str, list[str]] | None) -> str:
+    """``message`` followed by each field error in ``errors`` (``{field: [messages]}``).
+
+    The text of :attr:`DeapiError.detail`; usable on an error body from elsewhere (normalise it
+    first: each value a list of strings). A list without field names (key ``"_"``) is listed as is.
+    """
+    details = [
+        msg if field == "_" else f"{field}: {msg}"
+        for field, msgs in (errors or {}).items()
+        for msg in msgs
+    ]
+    if not details or (len(details) == 1 and details[0].endswith(message)):
+        return message
+    return f"{message} [{'; '.join(details)}]"
+
 
 class AuthenticationError(DeapiError):
     """401 — Missing, invalid, expired or revoked API key (see ``code``)."""
