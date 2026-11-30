@@ -23,12 +23,22 @@ class PromptBoost(BaseModel):
 
 
 class JobResult(BaseModel):
-    status: JobStatus
+    """A job's status (``jobs.status()``, ``job.status()``, ``job.wait()``).
+
+    ``status`` is one of the API's values, ``pending``, ``processing``, ``done`` or ``error``, as a
+    ``JobStatus``. ``failed`` (not sent by the current API) is read as ``error``, so a payload that
+    uses it still ends a wait as a failure. Any other value is kept as a plain string and is not
+    terminal. ``progress`` is a percentage (0-100) as the API reports it, ``None`` when the response
+    has none (the API sends ``0`` for a job that has not reported progress yet).
+    """
+
+    # left_to_right: known values become JobStatus members, unknown ones stay plain strings
+    status: JobStatus | str = Field(union_mode="left_to_right")
     preview: str | None = None
     result_url: str | None = None
     results_alt_formats: dict[str, Any] | None = None
     result: str | None = None
-    progress: float | None = 0.0
+    progress: float | None = None
     # Failure surface (all null unless the job failed)
     error_code: str | None = None  # WORKER_TIMEOUT | WORKER_ERROR | PROCESSING_ERROR
     error_reason: str | None = None
@@ -43,6 +53,13 @@ class JobResult(BaseModel):
     reference_labels: Any = None  # not in the v2 spec (current responses omit it); kept for compatibility
 
     model_config = {"extra": "allow"}
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def _failed_is_error(cls, value: Any) -> Any:
+        if isinstance(value, str) and value.strip().lower() == "failed":
+            return JobStatus.ERROR
+        return value
 
     @property
     def price_amount(self) -> float | None:

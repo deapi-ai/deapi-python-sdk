@@ -961,12 +961,13 @@ while disconnected are lost; `wait()` compensates with the HTTP check after reco
 
 ```python
 class JobResult(BaseModel):
-    status: JobStatus                       # "pending" | "processing" | "done" | "error"
+    status: JobStatus | str                 # "pending" | "processing" | "done" | "error"; "failed" is read as
+                                            # "error"; an unknown value stays a str (not terminal)
     preview: str | None
     result_url: str | None
     results_alt_formats: dict | None        # {"jpg": "...", "webp": "..."}
     result: str | None                      # inline result (return_result_in_response=True)
-    progress: float | None
+    progress: float | None                  # 0-100 as reported; None when the response has none
     error_code: str | None                  # on failure: WORKER_TIMEOUT | WORKER_ERROR | PROCESSING_ERROR
     error_reason: str | None
     retryable: bool | None

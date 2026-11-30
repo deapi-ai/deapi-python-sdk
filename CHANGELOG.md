@@ -27,6 +27,8 @@ Pre-1.0, so a minor release. Details in Changed and Fixed below.
   `height` (the result keeps the source size), TTS may send another `voice` for a non-default
   `lang`, video upscale sends `scale` for ranged models, and `audio.compose_price()` sends `format`
   and `guidance_scale`.
+- `JobResult.progress` is `None` when the status response has no `progress` (it used to default to
+  `0.0`), so "no progress reported" can be told from 0.
 
 ### Added
 
@@ -80,6 +82,10 @@ Pre-1.0, so a minor release. Details in Changed and Fixed below.
   refuses is now its 422 (`ValidationError` with `errors["webhook_secret"]` / `["webhook_url"]`)
   instead of a local `ValueError`, so a change of the API's rules needs no SDK release. A secret
   without a URL, or a URL that is not https, still raises `ValueError` before anything is sent.
+- `JobResult.status` accepts the API's values (`pending`, `processing`, `done`, `error`) as
+  `JobStatus`; `failed`, which the current API does not send, is read as `error`, so a payload that
+  uses it ends a wait as a failure. Any other value is kept as a plain string instead of failing to
+  parse (it is not terminal). `JobResult.progress` is `None` when the response has none.
 
 ### Fixed
 
