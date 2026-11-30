@@ -164,6 +164,83 @@ class TestImages:
         assert "width" not in _json(price) and _json(price)["steps"] == 4
 
 
+KOKORO = {
+    "slug": "Kokoro",
+    "info": {
+        "defaults": {"lang": "en-us", "speed": 1, "voice": "af_alloy", "format": "mp3", "sample_rate": 24000},
+        "features": {"supports_custom_voice": True, "supports_voice_clone": False, "supports_voice_design": False},
+    },
+    "languages": [
+        {"name": "English (US)", "slug": "en-us", "voices": [
+            {"name": "Alloy", "slug": "af_alloy"}, {"name": "Aoede", "slug": "af_aoede"}]},
+        {"name": "English (GB)", "slug": "en-gb", "voices": [{"name": "Alice", "slug": "bf_alice"}]},
+        {"name": "French", "slug": "fr-fr", "voices": [{"name": "Siwis", "slug": "ff_siwis"}]},
+        {"name": "Silent", "slug": "xx", "voices": []},
+    ],
+}
+
+
+class TestTtsVoiceForLanguage:
+    @respx.mock
+    @pytest.mark.parametrize(
+        ("lang", "voice"),
+        [(None, "af_alloy"), ("en-us", "af_alloy"), ("fr-fr", "ff_siwis"), ("en-gb", "bf_alice")],
+    )
+    def test_voice_belongs_to_language(self, lang: str | None, voice: str) -> None:
+        _models(([KOKORO],))
+        gen = _post("audio/speech")
+        price = _post("audio/speech/price", PRICE)
+        with _client() as c:
+            c.audio.synthesize(text="Bonjour", model="Kokoro", lang=lang)
+            c.audio.synthesize_price(text="Bonjour", model="Kokoro", lang=lang)
+        for route in (gen, price):
+            assert _json(route)["voice"] == voice
+            assert _json(route)["lang"] == (lang or "en-us")
+
+    @respx.mock
+    def test_explicit_voice_wins(self) -> None:
+        _models(([KOKORO],))
+        gen = _post("audio/speech")
+        with _client() as c:
+            c.audio.synthesize(text="Bonjour", model="Kokoro", lang="fr-fr", voice="af_aoede")
+        assert _json(gen)["voice"] == "af_aoede"
+
+    @respx.mock
+    @pytest.mark.parametrize("lang", ["xx", "de-de"])
+    def test_language_without_voices_or_unknown_sends_none(self, lang: str) -> None:
+        # Sending the card's English voice would be refused anyway; the API names the real problem.
+        _models(([KOKORO],))
+        gen = _post("audio/speech")
+        with _client() as c:
+            c.audio.synthesize(text="Hallo", model="Kokoro", lang=lang)
+        assert "voice" not in _json(gen)
+
+    @respx.mock
+    def test_model_without_language_list_keeps_card_voice(self) -> None:
+        _models()
+        gen = _post("audio/speech")
+        with _client() as c:
+            c.audio.synthesize(text="hola", model="Chatterbox", lang="es")
+        assert _json(gen)["voice"] == "default"
+
+    @respx.mock
+    def test_multipart_voice_for_language(self) -> None:
+        clone = {**KOKORO, "slug": "KokoroRef"}
+        _models(([clone],))
+        gen = _post("audio/speech")
+        with _client() as c:
+            c.audio.synthesize(text="Bonjour", model="KokoroRef", lang="fr-fr", ref_audio=b"wav", ref_text="x")
+        assert 'name="voice"\r\n\r\nff_siwis\r\n' in _form(gen)
+
+    @respx.mock
+    async def test_async_voice_for_language(self) -> None:
+        _models(([KOKORO],))
+        gen = _post("audio/speech")
+        async with AsyncDeapiClient(api_key=KEY, base_url=BASE, api_version="v2") as c:
+            await c.audio.synthesize(text="Bonjour", model="Kokoro", lang="fr-fr")
+        assert _json(gen)["voice"] == "ff_siwis"
+
+
 class TestVideoAudio:
     @respx.mock
     def test_video_generate_and_price(self) -> None:

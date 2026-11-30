@@ -268,6 +268,10 @@ job = client.audio.synthesize(
 ) -> Job
 ```
 
+An unset `voice` (custom voice) is the card's default voice when `lang` offers it, otherwise the
+first voice of that language (the API accepts only a voice of the chosen language, e.g. Kokoro with
+`lang="fr-fr"` gets `ff_siwis`, not its English default).
+
 `synthesize_price()`: same, but pass `text` **or** `count_text` (character count), no `ref_*`.
 
 ### `compose()`

@@ -37,7 +37,8 @@ class Audio:
 
         Unset ``lang``, ``format``, ``speed`` and ``sample_rate`` are taken from the model's
         ``info.defaults`` (one catalogue request per client, cached; disable with ``fill_model_defaults=False``).
-        ``ref_audio`` makes the request multipart.
+        An unset ``voice`` is the card's default voice when ``lang`` offers it, else that language's
+        first voice. ``ref_audio`` makes the request multipart.
         """
         url = self._client._resolve_endpoint("txt2audio")
         data, files = _build_tts_multipart(
@@ -70,7 +71,8 @@ class Audio:
 
         Unset ``lang``, ``format``, ``speed`` and ``sample_rate`` are taken from the model's
         ``info.defaults`` (one catalogue request per
-        client, cached; disable with ``fill_model_defaults=False``).
+        client, cached; disable with ``fill_model_defaults=False``); an unset ``voice`` is chosen
+        for ``lang`` as in ``synthesize()``.
         """
         url = self._client._resolve_endpoint("txt2audio_price")
         payload = drop_none({
@@ -189,7 +191,8 @@ class AsyncAudio:
 
         Unset ``lang``, ``format``, ``speed`` and ``sample_rate`` are taken from the model's
         ``info.defaults`` (one catalogue request per client, cached; disable with ``fill_model_defaults=False``).
-        ``ref_audio`` makes the request multipart.
+        An unset ``voice`` is the card's default voice when ``lang`` offers it, else that language's
+        first voice. ``ref_audio`` makes the request multipart.
         """
         url = self._client._resolve_endpoint("txt2audio")
         data, files = _build_tts_multipart(
@@ -225,7 +228,8 @@ class AsyncAudio:
 
         Unset ``lang``, ``format``, ``speed`` and ``sample_rate`` are taken from the model's
         ``info.defaults`` (one catalogue request per
-        client, cached; disable with ``fill_model_defaults=False``).
+        client, cached; disable with ``fill_model_defaults=False``); an unset ``voice`` is chosen
+        for ``lang`` as in ``synthesize()``.
         """
         url = self._client._resolve_endpoint("txt2audio_price")
         payload = drop_none({

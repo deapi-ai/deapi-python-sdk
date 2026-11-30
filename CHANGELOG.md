@@ -47,6 +47,12 @@ Versions follow [Semantic Versioning](https://semver.org/) (pre-1.0: minor versi
   the API keeps the size of the (first) source image. Explicit `width`/`height` are still sent
   (honoured by models whose card sets `supports_custom_output_size`). `steps` is still filled from
   the card.
+- Text-to-speech picks a voice of the requested language. An unset `voice` used to be the card's
+  default voice whatever `lang` was, which the API refuses when that language does not offer it
+  (Kokoro with `lang="fr-fr"` got its English default `af_alloy`: a 422). Now the default voice is
+  kept only when the language lists it, otherwise the language's first voice is sent; a language the
+  model does not list, or one without voices, gets no voice. Models without a language list behave as
+  before. Applies to `audio.synthesize()` and `synthesize_price()`.
 
 ## [0.7.0] - 2026-11-30
 

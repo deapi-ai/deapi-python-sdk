@@ -300,12 +300,33 @@ def _fill_tts_mode(cache: _CardCache, payload: dict[str, Any]) -> None:
             payload["mode"] = "voice_design"
         elif features.get("supports_voice_clone") and not features.get("supports_voice_design"):
             payload["mode"] = "voice_clone"
-    if (
-        (payload.get("mode") or "custom_voice") == "custom_voice"
-        and payload.get("voice") is None
-        and defaults.get("voice") is not None
-    ):
-        payload["voice"] = defaults["voice"]
+    if (payload.get("mode") or "custom_voice") == "custom_voice" and payload.get("voice") is None:
+        model = (cache.models or {}).get(payload["model"]) or {}
+        voice = _voice_for(model.get("languages"), payload.get("lang"), defaults.get("voice"))
+        if voice is not None:
+            payload["voice"] = voice
+
+
+def _voice_for(languages: Any, lang: Any, default: Any) -> Any:
+    """The voice to send for ``lang``: the card's default voice if that language offers it.
+
+    The API checks the voice against the chosen language's own voice list (``languages`` on the
+    model, next to ``info``), so a default voice of another language is refused (Kokoro's
+    ``af_alloy`` with ``fr-fr``). Otherwise the language's first voice is used. A language the
+    model does not list, or one without voices, gets none (the API then names the problem). A
+    model without a language list, or a request without ``lang``, keeps the card's default voice.
+    """
+    if not isinstance(languages, list) or not languages or lang is None:
+        return default
+    language = next((x for x in languages if isinstance(x, dict) and x.get("slug") == lang), None)
+    if language is None:
+        return None
+    voices = [
+        v["slug"] for v in language.get("voices") or [] if isinstance(v, dict) and isinstance(v.get("slug"), str)
+    ]
+    if default in voices:
+        return default
+    return voices[0] if voices else None
 
 
 def _apply(
