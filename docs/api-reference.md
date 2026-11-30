@@ -382,13 +382,13 @@ job = client.video.animate(
 
 List order binds files to prompt tags: `ref_images[0]` is `<Picture 1>`, `ref_videos[0]` is
 `<Video 1>`, `ref_audios[0]` is `<Audio 1>` (`<Audio 2>` if the reference video has its own audio
-track). Numbering is independent per type. Limits come from the model card (`max_ref_images`,
-`max_ref_videos`, `max_ref_audios`, `max_ref_files`); the API never accepts more than 9 images, 1
-video or 3 audios. Raises `ValueError` for mixed modes, audio-only references or no image source.
+track). Numbering is independent per type. How many references a model takes is on its card
+(`max_ref_images`, `max_ref_videos`, `max_ref_audios`, `max_ref_files`); the API checks the counts
+(a 422 states its limit). Raises `ValueError` for mixed modes, audio-only references or no image source.
 
 `animate_price()`: `model`, `width`, `height`, `frames`, `fps`, `steps`, `guidance`, plus the
-*counts* `ref_images_count` (0-9), `ref_videos_count` (0-1), `ref_audios_count` (0-3). More than 2
-reference images apply a x2 multiplier, any reference video x3 (highest wins).
+*counts* `ref_images_count`, `ref_videos_count`, `ref_audios_count` (reference images and videos can
+raise the price; the API checks the counts).
 
 ### `generate_from_audio()`
 

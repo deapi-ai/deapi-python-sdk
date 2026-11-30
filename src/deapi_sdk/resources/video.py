@@ -123,9 +123,9 @@ class Video:
         The order of each reference list binds the files to prompt tags: ``ref_images[0]`` is
         ``<Picture 1>``, ``ref_images[1]`` is ``<Picture 2>``, ``ref_videos[0]`` is ``<Video 1>`` and
         ``ref_audios[0]`` is ``<Audio 1>`` (``<Audio 2>`` if the reference video has its own audio track).
-        Numbering is independent per type. Reference limits come from the model card
-        (``max_ref_images``, ``max_ref_videos``, ``max_ref_audios``, ``max_ref_files``); the API never
-        accepts more than 9 images, 1 video or 3 audios. Parts are sent as ``ref_images[0]``, ``ref_images[1]``, ...
+        Numbering is independent per type. How many references a model takes is on its card
+        (``max_ref_images``, ``max_ref_videos``, ``max_ref_audios``, ``max_ref_files``); the API checks
+        the counts (a 422 states its limit). Parts are sent as ``ref_images[0]``, ``ref_images[1]``, ...
 
         Unset ``width``, ``height``, ``frames`` and ``fps`` are taken from the model's
         ``info.defaults`` (one catalogue request per
@@ -167,9 +167,8 @@ class Video:
         """Calculate price for image-to-video animation.
 
         For reference mode pass the *number* of reference files the job will carry, not the files
-        (``ref_images_count`` 0-9, ``ref_videos_count`` 0-1, ``ref_audios_count`` 0-3).
-        More than 2 reference images applies a x2 multiplier, any reference video x3 (the highest wins,
-        they do not stack). Reference audio adds no surcharge. The quote does not check model limits.
+        (``ref_images_count``, ``ref_videos_count``, ``ref_audios_count``): reference images and videos
+        can raise the price. The API checks the counts; the quote does not check the model's own limits.
 
         Unset ``width``, ``height``, ``frames`` and ``fps`` are taken from the model's
         ``info.defaults`` (one catalogue request per
@@ -498,9 +497,9 @@ class AsyncVideo:
         The order of each reference list binds the files to prompt tags: ``ref_images[0]`` is
         ``<Picture 1>``, ``ref_images[1]`` is ``<Picture 2>``, ``ref_videos[0]`` is ``<Video 1>`` and
         ``ref_audios[0]`` is ``<Audio 1>`` (``<Audio 2>`` if the reference video has its own audio track).
-        Numbering is independent per type. Reference limits come from the model card
-        (``max_ref_images``, ``max_ref_videos``, ``max_ref_audios``, ``max_ref_files``); the API never
-        accepts more than 9 images, 1 video or 3 audios. Parts are sent as ``ref_images[0]``, ``ref_images[1]``, ...
+        Numbering is independent per type. How many references a model takes is on its card
+        (``max_ref_images``, ``max_ref_videos``, ``max_ref_audios``, ``max_ref_files``); the API checks
+        the counts (a 422 states its limit). Parts are sent as ``ref_images[0]``, ``ref_images[1]``, ...
 
         Unset ``width``, ``height``, ``frames`` and ``fps`` are taken from the model's
         ``info.defaults`` (one catalogue request per
@@ -542,9 +541,8 @@ class AsyncVideo:
         """Calculate price for image-to-video animation.
 
         For reference mode pass the *number* of reference files the job will carry, not the files
-        (``ref_images_count`` 0-9, ``ref_videos_count`` 0-1, ``ref_audios_count`` 0-3).
-        More than 2 reference images applies a x2 multiplier, any reference video x3 (the highest wins,
-        they do not stack). Reference audio adds no surcharge. The quote does not check model limits.
+        (``ref_images_count``, ``ref_videos_count``, ``ref_audios_count``): reference images and videos
+        can raise the price. The API checks the counts; the quote does not check the model's own limits.
 
         Unset ``width``, ``height``, ``frames`` and ``fps`` are taken from the model's
         ``info.defaults`` (one catalogue request per
@@ -835,9 +833,6 @@ def _build_img2video_multipart(
         raise ValueError(
             "ref_images/ref_videos/ref_audios cannot be combined with first_frame_image/last_frame_image"
         )
-    for label, items, cap in (("ref_images", images, 9), ("ref_videos", videos, 1), ("ref_audios", audios, 3)):
-        if len(items) > cap:
-            raise ValueError(f"{label} accepts at most {cap} files (got {len(items)})")
     if audios and not (images or videos):
         raise ValueError("ref_audios requires at least one ref_images or ref_videos entry")
     if first_frame_image is None and last_frame_image is None and not (images or videos):

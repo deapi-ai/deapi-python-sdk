@@ -29,6 +29,8 @@ Pre-1.0, so a minor release. Details in Changed and Fixed below.
   and `guidance_scale`.
 - `JobResult.progress` is `None` when the status response has no `progress` (it used to default to
   `0.0`), so "no progress reported" can be told from 0.
+- `video.animate()` no longer refuses many reference files locally (`ValueError`); the API's 422
+  (`ValidationError`) states its limit.
 
 ### Added
 
@@ -90,6 +92,9 @@ Pre-1.0, so a minor release. Details in Changed and Fixed below.
   `JobStatus`; `failed`, which the current API does not send, is read as `error`, so a payload that
   uses it ends a wait as a failure. Any other value is kept as a plain string instead of failing to
   parse (it is not terminal). `JobResult.progress` is `None` when the response has none.
+- `video.animate()` no longer checks the number of `ref_images` / `ref_videos` / `ref_audios`
+  against copies of the API's limits; every file is sent and the API's 422 states its limit (the
+  model card lists `max_ref_images`, `max_ref_videos`, `max_ref_audios`, `max_ref_files`).
 
 ### Fixed
 

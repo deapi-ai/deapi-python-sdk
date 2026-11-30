@@ -10,7 +10,7 @@ import httpx
 import pytest
 import respx
 
-from deapi_sdk import AsyncDeapiClient, DeapiClient
+from deapi_sdk import AsyncDeapiClient, DeapiClient, ValidationError
 from deapi_sdk.types.common import JobResult
 from deapi_sdk.types.video import VideoDescription, parse_video_description
 
@@ -115,11 +115,36 @@ class TestAnimateReferences:
         with pytest.raises(ValueError, match="cannot be combined"):
             client.video.animate(prompt="p", model="m", ref_images=[b"x"], **{keyframe: b"y"})
 
-    @pytest.mark.parametrize("field,cap", [("ref_images", 9), ("ref_videos", 1), ("ref_audios", 3)])
-    def test_reference_caps(self, client: DeapiClient, field: str, cap: int) -> None:
-        kwargs: dict = {"ref_images": [b"i"], field: [b"x"] * (cap + 1)}
-        with pytest.raises(ValueError, match=f"{field} accepts at most {cap}"):
-            client.video.animate(prompt="p", model="m", **kwargs)
+    @respx.mock
+    def test_file_tuples_keep_name_and_type(self, client: DeapiClient) -> None:
+        route = respx.post(f"{V2}/videos/animations").mock(return_value=httpx.Response(200, json=JOB))
+        client.video.animate(prompt="p", model="m", ref_images=("cat.png", b"png"))  # type: ignore[arg-type]
+        client.video.animate(prompt="p", model="m", first_frame_image=("frame.webp", b"w", None))
+        first = route.calls[0].request.content.decode("latin-1")
+        assert 'name="ref_images[0]"; filename="cat.png"' in first and "Content-Type: image/png" in first
+        assert 'name="ref_images[1]"' not in first  # a single tuple is one file, not two
+        second = route.calls[1].request.content.decode("latin-1")
+        assert 'filename="frame.webp"' in second and "Content-Type: image/webp" in second
+
+    @respx.mock
+    @pytest.mark.parametrize("field", ["ref_images", "ref_videos", "ref_audios"])
+    def test_reference_counts_are_left_to_the_api(self, client: DeapiClient, field: str) -> None:
+        # No local cap: every file is sent, and the API's 422 states its limit.
+        route = respx.post(f"{V2}/videos/animations").mock(return_value=httpx.Response(200, json=JOB))
+        files = [b"x"] * 12
+        kwargs: dict = {"ref_images": [b"i"], field: files} if field != "ref_images" else {field: files}
+        client.video.animate(prompt="p", model="m", **kwargs)
+        body = route.calls.last.request.content.decode("latin-1")
+        assert f'name="{field}[11]"' in body
+
+    @respx.mock
+    def test_reference_count_refused_by_the_api_is_a_validation_error(self, client: DeapiClient) -> None:
+        message = "The ref images field must not have more than 9 items."
+        respx.post(f"{V2}/videos/animations").mock(return_value=httpx.Response(
+            422, json={"message": message, "errors": {"ref_images": [message]}}))
+        with pytest.raises(ValidationError) as info:
+            client.video.animate(prompt="p", model="m", ref_images=[b"i"] * 12)
+        assert info.value.errors == {"ref_images": [message]}
 
     @respx.mock
     def test_price_audio_count(self, client: DeapiClient) -> None:
