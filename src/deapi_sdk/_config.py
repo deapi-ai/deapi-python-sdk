@@ -12,10 +12,9 @@ _DEFAULT_BASE_URL = "https://api.deapi.ai"
 _DEFAULT_OAI_BASE_URL = "https://oai.deapi.ai/v1"
 _DEFAULT_TIMEOUT = 30.0
 _DEFAULT_MAX_RETRIES = 3
-# Upper bound on how long we actually sleep for a 429 `Retry-After`, regardless of
-# the value (or absolute HTTP-date) the server sends. Keeps a long/day-bucket
-# Retry-After from parking a request for minutes/hours; the true server value is
-# still carried on the raised RateLimitError for the caller to inspect.
+# Longest 429 `Retry-After` the client waits out before retrying. A 429 asking for longer
+# (a day bucket, a far-future HTTP-date) is raised at once rather than slept on, since an
+# early retry would only be refused again; the server's value is on RateLimitError.retry_after.
 _DEFAULT_MAX_RETRY_AFTER = 60.0
 
 
@@ -29,7 +28,17 @@ class ClientConfig:
     fill_model_defaults: bool = True
     max_retry_after: float = _DEFAULT_MAX_RETRY_AFTER
     oai_base_url: str = _DEFAULT_OAI_BASE_URL
+    # Retries of a POST / PATCH / DELETE refused with 429; None = as many as max_retries.
+    post_rate_limit_retries: int | None = None
     _user_agent: str = field(init=False, default=f"deapi-sdk/{__version__}")
+
+    def __post_init__(self) -> None:
+        if self.max_retries < 0:
+            raise ValueError("max_retries must not be negative")
+        if self.max_retry_after < 0:
+            raise ValueError("max_retry_after must not be negative")
+        if self.post_rate_limit_retries is not None and self.post_rate_limit_retries < 0:
+            raise ValueError("post_rate_limit_retries must not be negative")
 
     @classmethod
     def from_env(
@@ -43,6 +52,7 @@ class ClientConfig:
         fill_model_defaults: bool | None = None,
         max_retry_after: float | None = None,
         oai_base_url: str | None = None,
+        post_rate_limit_retries: int | None = None,
     ) -> ClientConfig:
         if api_key is not None:
             # An explicit key is used as given, never replaced by DEAPI_API_KEY: a server building
@@ -71,6 +81,7 @@ class ClientConfig:
                 max_retry_after if max_retry_after is not None else _DEFAULT_MAX_RETRY_AFTER
             ),
             oai_base_url=oai_base_url or os.environ.get("DEAPI_OAI_BASE_URL", _DEFAULT_OAI_BASE_URL),
+            post_rate_limit_retries=post_rate_limit_retries,
         )
 
     @property

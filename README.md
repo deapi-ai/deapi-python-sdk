@@ -109,7 +109,8 @@ client = DeapiClient(
 | `app_key` (`client.realtime()`) | `DEAPI_WS_APP_KEY` | discovered from the API, else the production app key |
 | `timeout` | — | `30.0` |
 | `max_retries` | — | `3` |
-| `max_retry_after` | — | `60.0` (cap on a 429 `Retry-After` sleep, in seconds) |
+| `max_retry_after` | — | `60.0` (longest 429 `Retry-After` waited out, in seconds; a longer one is raised) |
+| `post_rate_limit_retries` | — | `max_retries` (retries of a POST / PATCH / DELETE refused with 429) |
 
 ```python
 client = DeapiClient()                # reads the environment
@@ -137,7 +138,7 @@ catalogue per key, stored only as an HMAC):
 
 ```python
 import httpx
-from deapi_sdk import AsyncDeapiClient, ModelCardCache
+from deapi_sdk import AsyncDeapiClient, ModelCardCache, RateLimitError
 
 POOL = httpx.AsyncClient(timeout=30.0)
 CARDS = ModelCardCache()
@@ -149,6 +150,22 @@ async def handle(user_key: str) -> None:
 
 The key goes on each request, never on the shared pool. An empty `api_key` raises instead of
 falling back to `DEAPI_API_KEY`.
+
+When the server's own caller gives up after a deadline, bound the rate-limit waits so a refused job
+is not quietly submitted after the caller has left (and then submitted again by its retry), and
+report the 429 instead:
+
+```python
+client = AsyncDeapiClient(
+    api_key=user_key, http_client=POOL, model_cache=CARDS,
+    max_retry_after=10.0,        # wait out at most 10 s per 429; a longer Retry-After raises at once
+    post_rate_limit_retries=1,   # send a refused POST again at most once
+)
+try:
+    ...
+except RateLimitError as e:
+    ...  # tell the caller to retry in e.retry_after seconds
+```
 
 ## Usage
 
@@ -678,6 +695,10 @@ A request that names a retired model gets `ModelRetiredError` (HTTP 410) before 
 - Job-creating `POST`s (and `PATCH` / `DELETE`) are retried **only** on 429 or when the connection
   was never established. They are never retried after a timeout or a 5xx, so one job is never paid
   for twice. After such an error, check whether the job exists before resubmitting.
+- A 429 is retried after its `Retry-After` (at least 1 s) when that is at most `max_retry_after`
+  (default 60 s). A longer one raises `RateLimitError` at once: retrying sooner would only be refused
+  again. `e.retry_after` is the server's value in seconds. `post_rate_limit_retries` limits how often
+  a POST / PATCH / DELETE is sent again after a 429 (default: `max_retries`).
 - Chat requests (`client.chat.completions.create()`) are never retried.
 
 ## Webhooks

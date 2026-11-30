@@ -22,12 +22,22 @@ Versions follow [Semantic Versioning](https://semver.org/) (pre-1.0: minor versi
   settings of the cache. Without it every client keeps its own catalogue, as before.
 - `client.models.cached_list()` and `cached_get(slug)`: the models from that cache (no request while
   it is fresh). They raise the fetch error when no catalogue could be loaded.
+- `post_rate_limit_retries` client option: how often a POST, PATCH or DELETE refused with 429 is sent
+  again (default: `max_retries`, as before; `0` raises the first 429). `GET` is not affected. With a
+  small `max_retry_after`, a server whose callers time out can bound the wait of a paid request and
+  report `RateLimitError.retry_after` instead.
 
 ### Changed
 
 - An explicit empty `api_key` (`""` or whitespace) now raises `ValueError` instead of falling back to
   `DEAPI_API_KEY`; the environment is read only when `api_key` is omitted. A server that builds a client
   per user can no longer send its own key for a user whose key is empty.
+- A 429 whose `Retry-After` is longer than `max_retry_after` is raised at once as `RateLimitError`
+  (with the server's `retry_after`) instead of sleeping `max_retry_after` and retrying early, which
+  the API would refuse again. A `max_retry_after` set low to shorten the waits now means "do not wait
+  longer than this; raise".
+- `ClientConfig` refuses a negative `max_retries`, `max_retry_after` or `post_rate_limit_retries`
+  (`ValueError`).
 
 ## [0.7.0] - 2026-11-30
 

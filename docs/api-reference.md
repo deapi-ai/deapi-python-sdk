@@ -48,7 +48,10 @@ client = DeapiClient(
     max_retries: int | None = None,        # Retry attempts (default 3), see "Retry policy"
     api_version: str | None = None,        # Falls back to DEAPI_API_VERSION (only "v2" is accepted, default)
     fill_model_defaults: bool | None = None,  # Falls back to DEAPI_FILL_MODEL_DEFAULTS (default on)
-    max_retry_after: float | None = None,  # Cap on a 429 Retry-After sleep in seconds (default 60.0)
+    max_retry_after: float | None = None,  # Longest 429 Retry-After waited out, in seconds (default 60.0);
+                                           # a longer one raises RateLimitError at once
+    post_rate_limit_retries: int | None = None,  # Retries of a POST/PATCH/DELETE refused with 429
+                                           # (default: max_retries; 0 = raise the first 429)
     http_client: httpx.Client | None = None,  # Share one httpx client (connection pool) across SDK clients
     owns_http_client: bool | None = None,  # Close the injected http_client on close() (default: no)
     model_cache: ModelCardCache | None = None,  # Model catalogue cache shared by many clients
@@ -1062,7 +1065,7 @@ Backward compatibility: `except AccountSuspendedError` (it used to catch every 4
 
 ### Retry policy
 
-Up to `max_retries` attempts with exponential backoff (429 waits for `Retry-After`).
+Up to `max_retries` retries with exponential backoff (429 waits for `Retry-After`).
 
 | Request | Retried on |
 |---------|-----------|
@@ -1073,6 +1076,16 @@ Up to `max_retries` attempts with exponential backoff (429 waits for `Retry-Afte
 Non-idempotent requests are **never** retried after a timeout or a 5xx, because the server may
 already have accepted (and billed) the job. After a `NetworkError` / `ServerError` on submission,
 check your jobs before resubmitting.
+
+**429 (rate limited).** The request was refused before processing, so sending it again cannot charge
+twice; the only cost is the wait. The client waits the `Retry-After` (at least 1 s) and retries,
+when that is at most `max_retry_after` (default 60 s). A longer `Retry-After` (a daily limit, a
+far-future date) raises `RateLimitError` at once, since a retry before then would be refused again;
+`retry_after` holds the server's value in seconds. `post_rate_limit_retries` caps the retries of a
+POST, PATCH or DELETE after a 429 (default: as many as `max_retries`; `GET` is not affected). The
+default suits scripts that wait for their result. A server whose own callers time out should bound
+the wait, so a job is not submitted after its caller gave up and retried, e.g.
+`max_retry_after=10.0, post_rate_limit_retries=1`.
 
 ---
 

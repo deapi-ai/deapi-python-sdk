@@ -151,6 +151,11 @@ class DeapiClient:
     on one cache share a catalogue when they have the same API key and ``base_url``, or the same
     ``model_cache_key`` (e.g. an account id) when one is given.
 
+    Rate limits: a 429 is retried after its ``Retry-After`` when that is at most ``max_retry_after``
+    seconds (default 60; a longer one raises ``RateLimitError`` at once, with ``retry_after``), up to
+    ``max_retries`` times. ``post_rate_limit_retries`` caps those retries for POST / PATCH / DELETE
+    (default: ``max_retries``). A 429 was refused before processing, so a retry never charges twice.
+
     ``client.chat`` (LLM chat) talks to deAPI's OpenAI-compatible API at ``oai_base_url``
     (env ``DEAPI_OAI_BASE_URL``, default ``https://oai.deapi.ai/v1``) with the same API key.
 
@@ -191,6 +196,7 @@ class DeapiClient:
         api_version: str | None = None,
         fill_model_defaults: bool | None = None,
         max_retry_after: float | None = None,
+        post_rate_limit_retries: int | None = None,
         oai_base_url: str | None = None,
         http_client: httpx.Client | None = None,
         owns_http_client: bool | None = None,
@@ -205,6 +211,7 @@ class DeapiClient:
             api_version=api_version,
             fill_model_defaults=fill_model_defaults,
             max_retry_after=max_retry_after,
+            post_rate_limit_retries=post_rate_limit_retries,
             oai_base_url=oai_base_url,
         )
         self._http_client = SyncHTTPClient(
@@ -349,6 +356,7 @@ class AsyncDeapiClient:
         api_version: str | None = None,
         fill_model_defaults: bool | None = None,
         max_retry_after: float | None = None,
+        post_rate_limit_retries: int | None = None,
         oai_base_url: str | None = None,
         http_client: httpx.AsyncClient | None = None,
         owns_http_client: bool | None = None,
@@ -363,6 +371,7 @@ class AsyncDeapiClient:
             api_version=api_version,
             fill_model_defaults=fill_model_defaults,
             max_retry_after=max_retry_after,
+            post_rate_limit_retries=post_rate_limit_retries,
             oai_base_url=oai_base_url,
         )
         self._http_client = AsyncHTTPClient(

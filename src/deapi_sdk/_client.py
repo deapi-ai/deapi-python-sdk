@@ -257,7 +257,9 @@ class BaseClient:
         err._never_sent = isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))  # type: ignore[attr-defined]
         return err
 
-    def _should_retry(self, exc: Exception, attempt: int, method: str = "GET") -> float | None:
+    def _should_retry(
+        self, exc: Exception, attempt: int, method: str = "GET", rate_limited: int = 0
+    ) -> float | None:
         """Determine if a request should be retried and return wait time in seconds.
 
         GET/HEAD/OPTIONS are retried on 429, 5xx and network errors. Other methods
@@ -265,18 +267,28 @@ class BaseClient:
         processing: 429, or a connection that was never established. Retrying anything
         else could resubmit (and double-charge) a job the server already accepted.
 
+        A 429 is retried after its Retry-After (at least 1 s) only when that is at most
+        ``max_retry_after``; a longer one is raised at once. ``rate_limited`` is how many
+        429s of this request were already retried: a POST/PATCH/DELETE gets at most
+        ``post_rate_limit_retries`` of them (when set).
+
         Returns None if no retry should happen.
         """
         if attempt >= self._config.max_retries:
             return None
 
-        if isinstance(exc, RateLimitError):
-            # Honour Retry-After, but never sleep longer than the configured cap:
-            # a long or day-bucket value (seconds or a far-future HTTP-date) must
-            # not park the request. The raw value stays on exc.retry_after.
-            return min(max(exc.retry_after, 1.0), self._config.max_retry_after)
-
         safe = method.upper() in ("GET", "HEAD", "OPTIONS")
+
+        if isinstance(exc, RateLimitError):
+            # A 429 was refused before processing, so resending cannot double-charge; the cost is
+            # the wait. Waiting less than the server asks would only earn another 429, so a
+            # Retry-After over the cap is raised now (its value stays on exc.retry_after).
+            limit = self._config.post_rate_limit_retries
+            if not safe and limit is not None and rate_limited >= limit:
+                return None
+            if exc.retry_after > self._config.max_retry_after:
+                return None
+            return min(max(exc.retry_after, 1.0), self._config.max_retry_after)
 
         if isinstance(exc, ServerError):
             return min(2.0 ** attempt, 8.0) if safe else None
@@ -385,6 +397,7 @@ class SyncHTTPClient(BaseClient):
         last_exc: Exception | None = None
         request_timeout: Any = httpx.USE_CLIENT_DEFAULT if timeout is None else timeout
         attempts = self._config.max_retries + 1 if retry else 1
+        rate_limited = 0  # 429s of this request already retried
 
         for attempt in range(attempts):
             try:
@@ -413,8 +426,9 @@ class SyncHTTPClient(BaseClient):
                 return response
             except (RateLimitError, ServerError, NetworkError) as exc:
                 last_exc = exc
-                wait = self._should_retry(exc, attempt, method) if retry else None
+                wait = self._should_retry(exc, attempt, method, rate_limited) if retry else None
                 if wait is not None:
+                    rate_limited += isinstance(exc, RateLimitError)
                     time.sleep(wait)
                     continue
                 raise
@@ -548,6 +562,7 @@ class AsyncHTTPClient(BaseClient):
         last_exc: Exception | None = None
         request_timeout: Any = httpx.USE_CLIENT_DEFAULT if timeout is None else timeout
         attempts = self._config.max_retries + 1 if retry else 1
+        rate_limited = 0  # 429s of this request already retried
 
         for attempt in range(attempts):
             try:
@@ -576,8 +591,9 @@ class AsyncHTTPClient(BaseClient):
                 return response
             except (RateLimitError, ServerError, NetworkError) as exc:
                 last_exc = exc
-                wait = self._should_retry(exc, attempt, method) if retry else None
+                wait = self._should_retry(exc, attempt, method, rate_limited) if retry else None
                 if wait is not None:
+                    rate_limited += isinstance(exc, RateLimitError)
                     await asyncio.sleep(wait)
                     continue
                 raise
