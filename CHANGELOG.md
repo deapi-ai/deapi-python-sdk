@@ -3,7 +3,30 @@
 All notable changes to this project are documented in this file.
 Versions follow [Semantic Versioning](https://semver.org/) (pre-1.0: minor versions may contain breaking changes).
 
-## [Unreleased]
+## [0.8.0] - 2026-11-30
+
+Integrations that act for many users (one client per request, over a shared connection pool) can now
+do everything through the public API: raw requests, a shared model catalogue cache, a bounded 429
+policy and the request helpers. Several card defaults were fixed (image edits, TTS voice, video
+upscale scale, music quotes).
+
+### Breaking changes
+
+Pre-1.0, so a minor release. Details in Changed and Fixed below.
+
+- An explicit empty `api_key` raises `ValueError` (it used to fall back to `DEAPI_API_KEY`).
+- A 429 with a `Retry-After` longer than `max_retry_after` raises `RateLimitError` at once instead
+  of sleeping `max_retry_after` and retrying.
+- `ClientConfig` refuses negative `max_retries`, `max_retry_after` and `post_rate_limit_retries`.
+- Webhook lengths are no longer checked locally: a value of a length the API refuses is a
+  `ValidationError` (422) instead of a `ValueError`.
+- `ts_level` or `diarize` send `include_ts=True` even over an explicit `include_ts=False`.
+- `WebResults.request_id` and `cost` are `Optional` (type checkers may flag code that assumes `str` /
+  `float`).
+- Requests change where card defaults were fixed: image edits no longer send the card's `width` /
+  `height` (the result keeps the source size), TTS may send another `voice` for a non-default
+  `lang`, video upscale sends `scale` for ranged models, and `audio.compose_price()` sends `format`
+  and `guidance_scale`.
 
 ### Added
 

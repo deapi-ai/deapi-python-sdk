@@ -763,6 +763,20 @@ async def handle_webhook(request: Request):
 - A refund is booked before `job.failed` is sent, so its `refunded` reports it (`refunded=False` can also
   mean the job was never charged). `client.jobs.status(request_id)` remains the authoritative record.
 
+## Upgrading to 0.8.0
+
+0.8.0 removes nothing, but some behaviour changes (see the
+[changelog](https://github.com/deapi-ai/deapi-python-sdk/blob/main/CHANGELOG.md) for the full list):
+
+| Before | Now |
+|--------|-----|
+| `api_key=""` fell back to `DEAPI_API_KEY` | `ValueError`; the environment is read only when `api_key` is omitted |
+| A 429 with `Retry-After` above `max_retry_after` slept `max_retry_after`, then retried | `RateLimitError` at once (`retry_after` holds the server's value) |
+| A webhook secret or URL of the wrong length raised `ValueError` locally | The API's 422 as `ValidationError` (a secret without a URL, or a non-https URL, is still `ValueError`) |
+| `include_ts=False` with `ts_level` / `diarize` was sent as given | `include_ts=True` is sent (the API turns timestamps on for these anyway) |
+| `WebResults.request_id: str`, `cost: float` | `str \| None`, `float \| None` |
+| `images.transform()` sent the card's `width` / `height` | Not sent: the result keeps the source image's size (pass them to resize) |
+
 ## Upgrading to 0.5.0
 
 0.5.0 removes the video operations that deAPI API v2 no longer serves:
