@@ -18,8 +18,10 @@ from deapi_sdk import AsyncDeapiClient, DeapiClient  # noqa: E402
 from deapi_sdk._exceptions import (  # noqa: E402
     AuthenticationError,
     JobTimeoutError,
+    NotFoundError,
     PermissionDeniedError,
     RealtimeError,
+    ServerError,
 )
 from deapi_sdk._realtime import _protocol as protocol  # noqa: E402
 from deapi_sdk._realtime import _session as session_module  # noqa: E402
@@ -1392,3 +1394,171 @@ def test_connection_url_building(tls: bool, port: int, expected: str) -> None:
 
     conn = WebSocketConnection(protocol="pusher", key="k", host="h.example.test", port=port, tls=tls)
     assert conn.url == expected
+
+
+# =========================================================================== discovery 404 fallback
+
+PROD_BASE_URL = "https://api.deapi.ai"
+PROD_WEBSOCKET_URL = f"{PROD_BASE_URL}/api/v2/websocket"
+PROD_AUTH_URL = f"{PROD_BASE_URL}/broadcasting/auth"
+
+
+@pytest.fixture
+def prod_client() -> Iterator[DeapiClient]:
+    with DeapiClient(api_key=TEST_API_KEY, base_url=PROD_BASE_URL, fill_model_defaults=False) as c:
+        yield c
+
+
+@pytest.fixture
+async def prod_async_client() -> Any:
+    async with AsyncDeapiClient(api_key=TEST_API_KEY, base_url=PROD_BASE_URL, fill_model_defaults=False) as c:
+        yield c
+
+
+@pytest.fixture
+def builtin_server(server: FakePusherServer, monkeypatch: pytest.MonkeyPatch) -> FakePusherServer:
+    """Point the built-in production defaults at the fake server."""
+    monkeypatch.setattr(protocol, "DEFAULT_WS_URL", server.url)
+    monkeypatch.setattr(protocol, "DEFAULT_APP_KEY", APP_KEY)
+    return server
+
+
+@pytest.fixture
+def no_discovery(api: respx.MockRouter) -> respx.Route:
+    return api.get(PROD_WEBSOCKET_URL).mock(return_value=httpx.Response(404, json={"message": "Not Found"}))
+
+
+@pytest.fixture
+def prod_auth(api: respx.MockRouter) -> AuthEndpoint:
+    endpoint = AuthEndpoint()
+    api.post(PROD_AUTH_URL).mock(side_effect=endpoint)
+    return endpoint
+
+
+def test_builtin_production_defaults() -> None:
+    assert protocol.DEFAULT_WS_URL == "wss://soketi.deapi.ai"
+    assert protocol.DEFAULT_APP_KEY == "depin-api-prod-key"
+
+
+class TestDiscoveryFallback:
+    def test_404_uses_builtin_server_with_client_id(
+        self,
+        prod_client: DeapiClient,
+        builtin_server: FakePusherServer,
+        no_discovery: respx.Route,
+        prod_auth: AuthEndpoint,
+    ) -> None:
+        with prod_client.realtime(client_id=CLIENT_ID, connect_timeout=2) as rt:
+            assert rt.connected
+            assert rt.client_id == CLIENT_ID
+        assert no_discovery.call_count == 1
+        assert builtin_server.last_path == f"/app/{APP_KEY}"
+        assert builtin_server.subscriptions[0][0] == CHANNEL
+        assert prod_auth.bodies[0]["channel_name"] == CHANNEL
+
+    def test_env_client_id_is_enough(
+        self,
+        prod_client: DeapiClient,
+        builtin_server: FakePusherServer,
+        no_discovery: respx.Route,
+        prod_auth: AuthEndpoint,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setenv("DEAPI_CLIENT_ID", CLIENT_ID)
+        with prod_client.realtime(connect_timeout=2):
+            pass
+        assert builtin_server.subscriptions[0][0] == CHANNEL
+
+    def test_explicit_values_win_over_builtin(
+        self,
+        prod_client: DeapiClient,
+        server: FakePusherServer,
+        no_discovery: respx.Route,
+        prod_auth: AuthEndpoint,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # The built-in server is unreachable; the explicit ws_url must be used, the app key filled in.
+        monkeypatch.setattr(protocol, "DEFAULT_WS_URL", "ws://127.0.0.1:9")
+        monkeypatch.setattr(protocol, "DEFAULT_APP_KEY", APP_KEY)
+        with prod_client.realtime(client_id=CLIENT_ID, ws_url=server.url, connect_timeout=2):
+            pass
+        assert server.last_path == f"/app/{APP_KEY}"
+
+    def test_without_client_id_names_it(
+        self, prod_client: DeapiClient, builtin_server: FakePusherServer, no_discovery: respx.Route
+    ) -> None:
+        rt = prod_client.realtime(connect_timeout=2)
+        with pytest.raises(RealtimeError) as info:
+            rt.connect()
+        message = str(info.value)
+        assert "GET /websocket answered 404" in message
+        assert "client_id (or DEAPI_CLIENT_ID" in message
+        assert "ws_url" not in message and "app_key" not in message
+        assert info.value.status_code == 404
+        assert isinstance(info.value.__cause__, NotFoundError)
+        assert not rt.connected
+        assert builtin_server.subscriptions == []
+
+    def test_non_production_base_url_gets_no_builtin(
+        self, client: DeapiClient, builtin_server: FakePusherServer, api: respx.MockRouter
+    ) -> None:
+        api.get(WEBSOCKET_URL).mock(return_value=httpx.Response(404))
+        with pytest.raises(RealtimeError) as info:
+            client.realtime(client_id=CLIENT_ID, connect_timeout=2).connect()
+        message = str(info.value)
+        assert "ws_url (or DEAPI_WS_URL)" in message and "app_key (or DEAPI_WS_APP_KEY)" in message
+        assert "client_id" not in message
+        assert builtin_server.subscriptions == []
+
+    def test_discovered_settings_win(
+        self,
+        prod_client: DeapiClient,
+        server: FakePusherServer,
+        api: respx.MockRouter,
+        discovered_auth: AuthEndpoint,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr(protocol, "DEFAULT_WS_URL", "ws://127.0.0.1:9")
+        monkeypatch.setattr(protocol, "DEFAULT_APP_KEY", "unused")
+        api.get(PROD_WEBSOCKET_URL).mock(return_value=httpx.Response(200, json=websocket_body(server)))
+        with prod_client.realtime(connect_timeout=2) as rt:
+            assert rt.client_id == DISCOVERED_ID
+        assert server.last_path == f"/app/{APP_KEY}"
+
+    @pytest.mark.parametrize(
+        ("status", "error"),
+        [(401, AuthenticationError), (403, PermissionDeniedError), (500, ServerError)],
+    )
+    def test_other_http_errors_propagate(
+        self,
+        prod_client: DeapiClient,
+        builtin_server: FakePusherServer,
+        api: respx.MockRouter,
+        status: int,
+        error: type[Exception],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setattr("deapi_sdk._client.time.sleep", lambda _s: None)
+        api.get(PROD_WEBSOCKET_URL).mock(
+            return_value=httpx.Response(status, json={"message": "nope", "code": "insufficient_permissions"}),
+        )
+        with pytest.raises(error):
+            prod_client.realtime(client_id=CLIENT_ID, connect_timeout=2).connect()
+        assert builtin_server.subscriptions == []
+
+    async def test_async_404_uses_builtin_server(
+        self,
+        prod_async_client: AsyncDeapiClient,
+        builtin_server: FakePusherServer,
+        no_discovery: respx.Route,
+        prod_auth: AuthEndpoint,
+    ) -> None:
+        async with prod_async_client.realtime(client_id=CLIENT_ID, connect_timeout=2) as rt:
+            assert rt.connected
+        assert builtin_server.subscriptions[0][0] == CHANNEL
+
+    async def test_async_without_client_id(
+        self, prod_async_client: AsyncDeapiClient, builtin_server: FakePusherServer, no_discovery: respx.Route
+    ) -> None:
+        with pytest.raises(RealtimeError, match="client_id"):
+            await prod_async_client.realtime(connect_timeout=2).connect()

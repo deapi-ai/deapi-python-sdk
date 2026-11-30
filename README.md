@@ -105,8 +105,8 @@ client = DeapiClient(
 | `api_version` | `DEAPI_API_VERSION` | `v2` |
 | `fill_model_defaults` | `DEAPI_FILL_MODEL_DEFAULTS` (`0` disables) | on |
 | `client_id` (`client.realtime()`) | `DEAPI_CLIENT_ID` | discovered from the API |
-| `ws_url` (`client.realtime()`) | `DEAPI_WS_URL` | discovered from the API |
-| `app_key` (`client.realtime()`) | `DEAPI_WS_APP_KEY` | discovered from the API |
+| `ws_url` (`client.realtime()`) | `DEAPI_WS_URL` | discovered from the API, else the production server |
+| `app_key` (`client.realtime()`) | `DEAPI_WS_APP_KEY` | discovered from the API, else the production app key |
 | `timeout` | — | `30.0` |
 | `max_retries` | — | `3` |
 | `max_retry_after` | — | `60.0` (cap on a 429 `Retry-After` sleep, in seconds) |
@@ -509,7 +509,7 @@ Instead of polling, follow your jobs live over one WebSocket connection. Install
 from deapi_sdk import DeapiClient
 
 with DeapiClient(api_key="sk-dp-<id>-<secret>") as client:
-    with client.realtime() as rt:      # no other settings needed: the SDK asks the API where to connect
+    with client.realtime(client_id="your-client-id") as rt:   # or DEAPI_CLIENT_ID; see the notes below
         job = client.images.generate(prompt="a cat in space", model="Flux1schnell", width=1024, height=1024)
 
         result = rt.wait(job, on_progress=lambda e: print(e.status, e.progress))   # same JobResult as job.wait()
@@ -537,6 +537,12 @@ async with AsyncDeapiClient() as client:
   set there is no extra request. `rt.client_id` is `None` until then if you did not pass one.
   `client_id` is the "Client ID" shown in your deAPI dashboard; servers handling many users should pass it
   explicitly per user. A `client_id` that does not belong to the API key raises `RealtimeError`.
+- **Without discovery.** When the API does not provide these settings (`GET /websocket` answers 404), the SDK uses the
+  built-in production WebSocket server and its public app key for whatever is missing, so only the
+  Client ID is needed (`client_id` or `DEAPI_CLIENT_ID`). This applies to the production `base_url`
+  only; for another `base_url`, or without a Client ID, `connect()` raises `RealtimeError` naming the
+  settings to pass.
+  Other errors from the discovery call (for example `AuthenticationError`) are raised as usual.
 - **`rt.wait(job_or_request_id)`** accepts a `Job` or a request id. WebSocket events drive progress and
   completion; on `done` the SDK fetches the final `JobResult` over HTTP (fresh signed `result_url`, all
   fields).
