@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from deapi_sdk._cards import MUSIC_KEYS, MUSIC_PRICE_KEYS, TTS_KEYS, afill_payload, fill_payload
+from deapi_sdk._cards import MUSIC_KEYS, TTS_KEYS, afill_payload, fill_payload
 from deapi_sdk._client import AsyncHTTPClient, SyncHTTPClient
 from deapi_sdk._files import FileInput, normalize_file
 from deapi_sdk._payload import drop_none, webhook_fields
@@ -142,6 +142,7 @@ class Audio:
         keyscale: str | None = None,
         timesignature: int | None = None,
         vocal_language: str | None = None,
+        format: str | None = None,
     ) -> PriceResult:
         """Estimate the price of music generation (only model, duration and steps affect the price).
 
@@ -149,17 +150,19 @@ class Audio:
         charged for the length actually generated, so the final charge can be lower than the quote,
         never higher. Read it from the finished job: ``job.wait().price_amount``.
 
-        Unset ``inference_steps`` are taken from the model's ``info.defaults`` (one catalogue request per
-        client, cached; disable with ``fill_model_defaults=False``).
+        The API checks what is sent as it checks the job (``format`` included: the longest duration
+        it accepts can depend on the format), so unset ``format``, ``inference_steps`` and
+        ``guidance_scale`` are filled from the model card exactly as for ``compose()`` (one catalogue
+        request per client, cached; disable with ``fill_model_defaults=False``).
         """
         url = self._client._resolve_endpoint("txt2music_price")
         payload = drop_none({
             "model": model, "duration": duration, "inference_steps": inference_steps,
             "guidance_scale": guidance_scale, "caption": caption, "lyrics": lyrics,
             "bpm": bpm, "keyscale": keyscale, "timesignature": timesignature,
-            "vocal_language": vocal_language,
+            "vocal_language": vocal_language, "format": format,
         })
-        payload = fill_payload(self._client, payload, MUSIC_PRICE_KEYS)
+        payload = fill_payload(self._client, payload, MUSIC_KEYS)
         resp = self._client.post(url, json=payload)
         return PriceResult.model_validate(resp.get("data", resp))
 
@@ -302,6 +305,7 @@ class AsyncAudio:
         keyscale: str | None = None,
         timesignature: int | None = None,
         vocal_language: str | None = None,
+        format: str | None = None,
     ) -> PriceResult:
         """Estimate the price of music generation (only model, duration and steps affect the price).
 
@@ -309,17 +313,19 @@ class AsyncAudio:
         charged for the length actually generated, so the final charge can be lower than the quote,
         never higher. Read it from the finished job: ``job.wait().price_amount``.
 
-        Unset ``inference_steps`` are taken from the model's ``info.defaults`` (one catalogue request per
-        client, cached; disable with ``fill_model_defaults=False``).
+        The API checks what is sent as it checks the job (``format`` included: the longest duration
+        it accepts can depend on the format), so unset ``format``, ``inference_steps`` and
+        ``guidance_scale`` are filled from the model card exactly as for ``compose()`` (one catalogue
+        request per client, cached; disable with ``fill_model_defaults=False``).
         """
         url = self._client._resolve_endpoint("txt2music_price")
         payload = drop_none({
             "model": model, "duration": duration, "inference_steps": inference_steps,
             "guidance_scale": guidance_scale, "caption": caption, "lyrics": lyrics,
             "bpm": bpm, "keyscale": keyscale, "timesignature": timesignature,
-            "vocal_language": vocal_language,
+            "vocal_language": vocal_language, "format": format,
         })
-        payload = await afill_payload(self._client, payload, MUSIC_PRICE_KEYS)
+        payload = await afill_payload(self._client, payload, MUSIC_KEYS)
         resp = await self._client.post(url, json=payload)
         return PriceResult.model_validate(resp.get("data", resp))
 

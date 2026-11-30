@@ -53,7 +53,6 @@ IMAGE_EDIT_KEYS = ("steps",)
 VIDEO_KEYS = ("width", "height", "frames", "fps", "steps")
 TTS_KEYS = ("lang", "speed", "format", "sample_rate")
 MUSIC_KEYS = ("format", "inference_steps", "guidance_scale")
-MUSIC_PRICE_KEYS = ("inference_steps",)
 # Video upscale: a model whose card has a ``min_scale``/``max_scale`` range requires ``scale``; a
 # model without one has a fixed factor and refuses the field (so nothing is filled for it).
 UPSCALE_KEYS = ("scale",)

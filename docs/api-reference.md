@@ -137,7 +137,8 @@ Parameters that depend on the model (`width`, `height`, `steps`, `frames`, `fps`
 `speed`, `format`, `sample_rate`, `inference_steps`, `guidance_scale`, ...) are optional in the
 method signatures. When one is unset, the SDK fills it from the model's `info.defaults` in
 `GET /models` (one catalogue request per client, cached) and `seed` defaults to `-1` (random).
-Explicit values always win. An image edit (`images.transform()` and its price) never fills `width`
+Every `*_price()` method fills exactly what its job method fills, so a quote is for the request
+the job will send. Explicit values always win. An image edit (`images.transform()` and its price) never fills `width`
 and `height`: left unset, the result keeps the size of the source image. Disable with
 `DeapiClient(fill_model_defaults=False)` or `DEAPI_FILL_MODEL_DEFAULTS=0`; the API then applies its
 own defaults.
@@ -316,7 +317,9 @@ job = client.audio.compose(
 ```
 
 `compose_price()`: `model`, `duration`, and optionally `inference_steps`, `guidance_scale`,
-`caption`, `lyrics`, `bpm`, `keyscale`, `timesignature`, `vocal_language`. It quotes the requested
+`caption`, `lyrics`, `bpm`, `keyscale`, `timesignature`, `vocal_language`, `format`. Unset
+`format`, `inference_steps` and `guidance_scale` are filled from the card as for `compose()` (the
+API checks a quote as it checks the job; the longest duration can depend on the format). It quotes the requested
 `duration`; the job is billed by the length actually generated, so a song that ends early costs less
 than the quote (never more). Read the final charge from the finished job (`JobResult.price_amount`).
 

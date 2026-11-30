@@ -72,6 +72,11 @@ Versions follow [Semantic Versioning](https://semver.org/) (pre-1.0: minor versi
   kept only when the language lists it, otherwise the language's first voice is sent; a language the
   model does not list, or one without voices, gets no voice. Models without a language list behave as
   before. Applies to `audio.synthesize()` and `synthesize_price()`.
+- `audio.compose_price()` fills from the model card what `compose()` fills (`format`,
+  `inference_steps`, `guidance_scale`), and takes `format`. It used to fill only `inference_steps`,
+  so a quote could be checked against other values than its job (the API checks a quote as it checks
+  the job, and the longest duration it accepts can depend on the format). Every `*_price()` method
+  now fills exactly what its job method fills.
 - `video.upscale()` and `upscale_price()` fill an unset `scale` from the model card. A model with a
   `min_scale` / `max_scale` range requires it, so leaving it unset was a 422 although the docstring
   said the smallest factor would be used. Now the card's default factor is sent, else the smallest of
