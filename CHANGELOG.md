@@ -34,8 +34,8 @@ Pre-1.0, so a minor release. Details in Changed and Fixed below.
 - `video.generate_price()` takes what the quote endpoint takes: `model`, `width`, `height`, `frames`,
   `fps`, `steps`, `guidance`. `prompt`, `seed` and `negative_prompt` are gone (the endpoint does not
   take them and they do not change the price); passing them is a `TypeError`.
-- Values that could reach another endpoint are refused locally (`ValueError`): an id that is empty,
-  `.` or `..`; a `client.request()` path whose percent-decoded form has `..` segments, slashes at the
+- Values that could reach another endpoint are refused locally (`ValueError`): an id with anything
+  but letters, digits, `-` and `_`; a `client.request()` path whose percent-decoded form has `..` segments, slashes at the
   start or backslashes; a `method` other than GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS.
   Realtime ignores a discovered `auth_endpoint` that is not on the API's origin.
 
@@ -144,8 +144,9 @@ Pre-1.0, so a minor release. Details in Changed and Fixed below.
   `duration_seconds` (a 422 on `duration_seconds`, not only on `source_file`). The pointer names
   `create_price()`; the error stays a `ValidationError` with the API's message, `errors` and `body`.
 - Ids are validated before they go into a URL: `jobs.status()` / `jobs.get()` / `Job` and the
-  `keys` methods refuse an empty id, `.` or `..` (`ValueError`) and percent-encode the rest as one path
-  segment, so an id can no longer reach another endpoint or add a query.
+  `keys` methods accept only ids made of letters, digits, `-` and `_` (the API's ids are UUIDs and
+  integers) and raise `ValueError` for anything else, so an id can no longer reach another endpoint
+  or add a query.
 - `client.request()` checks the path also in its fully percent-decoded form (`%2e%2e`, `%2f`, `%5c`,
   `..;x` and control characters are refused like their plain forms) and accepts only GET, POST, PUT,
   PATCH, DELETE, HEAD and OPTIONS as `method` (`ValueError` otherwise).
