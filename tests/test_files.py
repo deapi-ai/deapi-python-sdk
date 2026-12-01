@@ -93,3 +93,13 @@ class TestFileTuples:
 
     def test_single_tuple_is_one_file(self) -> None:
         assert normalize_files(("a.png", b"1"), "image") == [("a.png", b"1", "image/png")]
+
+
+class TestFileTupleContentType:
+    @pytest.mark.parametrize("bad", ["image/png\r\nX-Extra: 1", "image/png\n", "image/\x00png", "image/png\x7f"])
+    def test_control_characters_refused(self, bad: str) -> None:
+        with pytest.raises(ValueError, match="control characters"):
+            normalize_file(("a.png", b"x", bad), "image")
+
+    def test_parameters_allowed(self) -> None:
+        assert normalize_file(("a.txt", b"x", "text/plain; charset=utf-8"), "f")[2] == "text/plain; charset=utf-8"

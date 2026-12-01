@@ -140,6 +140,8 @@ Pre-1.0, so a minor release. Details in Changed and Fixed below.
 - `client.request()` checks the path also in its fully percent-decoded form (`%2e%2e`, `%2f`, `%5c`,
   `..;x` and control characters are refused like their plain forms) and accepts only GET, POST, PUT,
   PATCH, DELETE, HEAD and OPTIONS as `method` (`ValueError` otherwise).
+- A file tuple's content type with a line break or another control character is refused
+  (`ValueError`) instead of being written into the multipart part's headers.
 
 ## [0.7.0] - 2026-11-30
 

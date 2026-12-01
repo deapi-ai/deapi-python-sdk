@@ -78,6 +78,9 @@ def _from_tuple(file: tuple[Any, ...], param_name: str) -> tuple[str, bytes, str
     content_type = file[2] if len(file) == 3 else None
     if content_type is not None and not isinstance(content_type, str):
         raise TypeError(f"{param_name}: the content type in a file tuple must be a str or None.")
+    if content_type is not None and any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in content_type):
+        # It becomes a header line of the multipart part: no line breaks or other control characters.
+        raise ValueError(f"{param_name}: the content type in a file tuple must not contain control characters.")
     if isinstance(content, (bytes, bytearray)):
         data = bytes(content)
     elif hasattr(content, "read") and not isinstance(content, str):
