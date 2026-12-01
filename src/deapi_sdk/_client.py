@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import IO, Any, TypeAlias
+from urllib.parse import unquote
 
 import httpx
 
@@ -47,6 +48,27 @@ FilePart: TypeAlias = (
 RequestFiles: TypeAlias = Mapping[str, FilePart] | Sequence[tuple[str, FilePart]]
 
 
+# HTTP methods ``client.request()`` sends.
+ALLOWED_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
+
+
+def check_method(method: str) -> str:
+    """``method`` upper-cased; a ``ValueError`` unless it is one of :data:`ALLOWED_METHODS`."""
+    if not isinstance(method, str) or method.strip().upper() not in ALLOWED_METHODS:
+        raise ValueError(f"method must be one of {', '.join(sorted(ALLOWED_METHODS))}, not {method!r}")
+    return method.strip().upper()
+
+
+def _fully_decoded(path: str) -> str:
+    """``path`` percent-decoded until it no longer changes (bounded), for the safety checks only."""
+    for _ in range(8):
+        decoded = unquote(path)
+        if decoded == path:
+            return path
+        path = decoded
+    return path
+
+
 class BaseClient:
     """Shared logic for sync and async HTTP clients."""
 
@@ -80,20 +102,28 @@ class BaseClient:
 
         Only a relative path is accepted, so a request can never be pointed at another host (the
         API key travels with it) or outside the API prefix: an absolute or scheme-relative URL, a
-        ``.`` / ``..`` segment, a query or a fragment is a ``ValueError``. Pass query parameters
-        as ``params``.
+        ``.`` / ``..`` segment (also as ``..;x``), a backslash, a control character, a query or a
+        fragment is a ``ValueError``. The checks run on the path as given and on its fully
+        percent-decoded form, so ``%2e%2e`` or ``%2f`` cannot stand in for them. Pass query
+        parameters as ``params``.
         """
         if not isinstance(path, str):
             raise TypeError(f"path must be a str, not {type(path).__name__}")
         cleaned = path.strip().lstrip("/")
         if not cleaned:
             raise ValueError("path is empty")
-        if "://" in cleaned or path.strip().startswith("//") or "\\" in cleaned:
-            raise ValueError(f"path must be relative to the API prefix, not a URL: {path!r}")
         if "?" in cleaned or "#" in cleaned:
             raise ValueError(f"path must not contain a query or fragment (use params=): {path!r}")
-        if any(segment in (".", "..") for segment in cleaned.split("/")):
-            raise ValueError(f"path must not contain '.' or '..' segments: {path!r}")
+        decoded = _fully_decoded(cleaned)
+        for form in (cleaned, decoded):
+            if "://" in form or form.startswith("/") or "\\" in form:
+                raise ValueError(f"path must be relative to the API prefix, not a URL: {path!r}")
+            if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in form):
+                raise ValueError(f"path must not contain control characters: {path!r}")
+            if any(segment.split(";", 1)[0] in (".", "..") for segment in form.split("/")):
+                raise ValueError(f"path must not contain '.' or '..' segments: {path!r}")
+        if path.strip().startswith("//"):
+            raise ValueError(f"path must be relative to the API prefix, not a URL: {path!r}")
         return f"{self._config.base_url}{self._config.api_prefix}/{cleaned}"
 
     def _resolve_oai(self, path: str) -> str:

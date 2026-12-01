@@ -137,6 +137,9 @@ Pre-1.0, so a minor release. Details in Changed and Fixed below.
 - Ids are validated before they go into a URL: `jobs.status()` / `jobs.get()` / `Job` and the
   `keys` methods refuse an empty id, `.` or `..` (`ValueError`) and percent-encode the rest as one path
   segment, so an id can no longer reach another endpoint or add a query.
+- `client.request()` checks the path also in its fully percent-decoded form (`%2e%2e`, `%2f`, `%5c`,
+  `..;x` and control characters are refused like their plain forms) and accepts only GET, POST, PUT,
+  PATCH, DELETE, HEAD and OPTIONS as `method` (`ValueError` otherwise).
 
 ## [0.7.0] - 2026-11-30
 

@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 
 from deapi_sdk._cards import ModelCardCache
-from deapi_sdk._client import AsyncHTTPClient, RequestFiles, SyncHTTPClient
+from deapi_sdk._client import AsyncHTTPClient, RequestFiles, SyncHTTPClient, check_method
 from deapi_sdk._config import ClientConfig
 from deapi_sdk._exceptions import (
     AccountSuspendedError,
@@ -153,7 +153,9 @@ class DeapiClient:
     ``model_cache``: a :class:`ModelCardCache` shared by many clients, so each account's model
     catalogue is fetched once for all of them (by default every client keeps its own). Clients
     on one cache share a catalogue when they have the same API key and ``base_url``, or the same
-    ``model_cache_key`` (e.g. an account id) when one is given.
+    ``model_cache_key`` (e.g. an account id) when one is given. Derive ``model_cache_key`` only from
+    an authenticated identity: clients with the same one share the catalogue and its fetch-failure
+    state.
 
     Rate limits: a 429 is retried after its ``Retry-After`` when that is at most ``max_retry_after``
     seconds (default 60; a longer one raises ``RateLimitError`` at once, with ``retry_after``), up to
@@ -246,7 +248,8 @@ class DeapiClient:
 
         For endpoints the SDK has no typed method for yet. ``path`` is relative to the API version
         prefix (``"images/generations"`` is sent to ``{base_url}/api/v2/images/generations``); a
-        full URL, a ``..`` segment, a query or a fragment is a ``ValueError`` (pass ``params``).
+        full URL, a ``..`` segment (also percent-encoded), a backslash, a query or a fragment is a
+        ``ValueError`` (pass ``params``). ``method`` is GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS.
         ``json`` is a JSON body; ``data`` (form fields) with ``files`` a multipart body, where
         ``files`` is a mapping or a sequence of ``(field, part)`` pairs as httpx takes them (a
         repeated field such as ``images[]`` needs the sequence). ``timeout`` overrides the
@@ -258,7 +261,7 @@ class DeapiClient:
         An empty 2xx body returns ``{}``; nothing is unwrapped (``data`` stays in the result).
         """
         return self._http_client.request(
-            method.upper(),
+            check_method(method),
             self._http_client._resolve_path(path),
             json=json,
             data=data,
@@ -408,7 +411,7 @@ class AsyncDeapiClient:
         retries as the typed methods.
         """
         return await self._http_client.request(
-            method.upper(),
+            check_method(method),
             self._http_client._resolve_path(path),
             json=json,
             data=data,

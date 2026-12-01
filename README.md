@@ -511,7 +511,8 @@ client.request("POST", "images/edits", data={"prompt": "...", "model": "..."},
 ```
 
 `path` is relative to the API prefix (`/api/v2/`); a full URL, a `..` segment or a query string is
-refused (pass `params=`), so the API key is only ever sent to `base_url`. The body is sent as given:
+refused, also percent-encoded (pass `params=`), so the API key is only ever sent to `base_url`.
+`method` is GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS. The body is sent as given:
 no model-card defaults are filled in.
 
 ## Async Usage

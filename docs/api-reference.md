@@ -97,7 +97,7 @@ async with AsyncDeapiClient() as client:
 
 ```python
 client.request(
-    method: str,                           # "GET", "POST", ... (case-insensitive)
+    method: str,                           # GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS (case-insensitive)
     path: str,                             # relative to /api/v2/, e.g. "images/generations", "jobs/<id>"
     *,
     json: dict[str, Any] | None = None,    # JSON body
@@ -111,8 +111,9 @@ client.request(
 
 For endpoints that have no typed method yet. Auth, error mapping (see [Exceptions](#exceptions)) and
 the [Retry policy](#retry-policy) are those of the typed methods. A path that is a full or
-scheme-relative URL, has a `.` / `..` segment, a query or a fragment raises `ValueError`, so a request
-never leaves `base_url` + `/api/v2/`. `AsyncDeapiClient.request()` is the awaitable twin. Use a
+scheme-relative URL, has a `.` / `..` segment (also as `..;x`), a backslash, a control character, a
+query or a fragment raises `ValueError`, also when percent-encoded (`%2e%2e`, `%2f`, `%5c`), so a
+request never leaves `base_url` + `/api/v2/`. Any other method raises `ValueError` too. `AsyncDeapiClient.request()` is the awaitable twin. Use a
 sequence of pairs for a repeated multipart field such as `images[]`. The body is sent as given (no
 model-card defaults are filled in).
 
