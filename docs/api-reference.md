@@ -164,6 +164,9 @@ client = AsyncDeapiClient(api_key=user_key, http_client=pool, model_cache=cards)
 - One catalogue per key: the API key with `base_url`, or `model_cache_key` when given (e.g. an account
   id, so an account's keys share one). Accounts can see different models, so a catalogue fetched
   with one key never fills another key's requests.
+- `model_cache_key` must come from an authenticated identity (the account the API key was verified
+  to belong to), never from a value the caller picks: clients with the same `model_cache_key` share
+  one catalogue and its fetch-failure state.
 - Keys are stored only as an HMAC under a random per-cache secret, never as given.
 - Only one fetch per key runs at a time (per event loop for async clients, across threads for sync
   clients); concurrent callers wait for it and reuse the result.

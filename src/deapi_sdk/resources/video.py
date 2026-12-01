@@ -378,6 +378,8 @@ class Video:
         ``result`` is the ``JobResult`` from ``job.wait()`` / ``job.status()``, a raw JSON string, or a
         ``result_url``. Inline ``result`` JSON is used when present; otherwise ``result_url`` is downloaded
         **without** the Authorization header (it is a storage URL; the API key is never sent to it).
+        A server must not pass a URL it got from an untrusted source: the download uses a plain HTTP
+        client that follows redirects and honours proxy environment variables.
         """
         inline, result_url = _description_source(result)
         if inline is not None:
@@ -747,6 +749,8 @@ class AsyncVideo:
         """Return the typed result of a finished :meth:`describe` job (see :meth:`Video.get_description`).
 
         The ``result_url`` download carries no Authorization header.
+        A server must not pass a URL it got from an untrusted source: the download uses a plain HTTP
+        client that follows redirects and honours proxy environment variables.
         """
         inline, result_url = _description_source(result)
         if inline is not None:

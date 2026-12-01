@@ -110,6 +110,11 @@ Pre-1.0, so a minor release. Details in Changed and Fixed below.
 - `video.generate_price()` no longer requires a `prompt`, which its endpoint does not take; its
   parameters are now the endpoint's (`model`, `width`, `height`, `frames`, `fps`, `steps`,
   `guidance`), filled from the card exactly as for `generate()`.
+- Documented that `model_cache_key` must come from an authenticated identity (e.g. the account the
+  key was verified to belong to): clients with the same one share a catalogue and its fetch-failure
+  state. `video.get_description()` and `transcription.get_transcript()` document that a server must
+  not pass them a URL from an untrusted source (the download follows redirects and honours proxy
+  settings).
 
 ### Fixed
 
@@ -151,6 +156,8 @@ Pre-1.0, so a minor release. Details in Changed and Fixed below.
   `base_url`); any other is ignored, with a warning, and `{base_url}/broadcasting/auth` is used.
 - Error text built from a response body (`message`, `detail`) is cut to 2000 characters, ending in an
   ellipsis, so an unexpected body such as an HTML error page stays bounded (a client-side bound).
+- A model catalogue that could not be loaded raises a fresh exception for each caller (same type and
+  message, chained from the recorded one) instead of the same exception object for every caller.
 
 ## [0.7.0] - 2026-11-30
 

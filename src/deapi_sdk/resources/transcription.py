@@ -366,6 +366,8 @@ class Transcription:
         Uses the inline ``result`` when present, otherwise downloads ``result_url``.
         The download is a plain GET that carries **no** Authorization header (result
         URLs are storage URLs; the API key must not leak to them).
+        A server must not pass a URL it got from an untrusted source: the download uses a plain HTTP
+        client that follows redirects and honours proxy environment variables.
 
         Args:
             result: ``job.wait()`` / ``job.status()`` result.
@@ -479,6 +481,8 @@ class AsyncTranscription:
         """Turn a finished job's result into a ``Transcript``.
 
         See ``Transcription.get_transcript``; the download sends no Authorization header.
+        A server must not pass a URL it got from an untrusted source: the download uses a plain HTTP
+        client that follows redirects and honours proxy environment variables.
         """
         inline, url = _pick_result_source(result, alt_format)
         if inline is None:

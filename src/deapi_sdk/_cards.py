@@ -21,6 +21,7 @@ filled; ``seed`` falls back to ``-1`` (random) where the API requires it, even w
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import hmac
 import logging
@@ -99,7 +100,10 @@ class ModelCardCache:
 
     Accounts can see different models, so the cache holds one catalogue per key: by default
     the API key (with ``base_url``), or the client's ``model_cache_key`` (e.g. an account id,
-    to share one catalogue between that account's keys). Keys are stored only as an HMAC under
+    to share one catalogue between that account's keys). A ``model_cache_key`` must come from an
+    authenticated identity (the account the key was verified to belong to), never from a value a
+    caller chooses: clients that give the same ``model_cache_key`` share one catalogue and its
+    fetch-failure state, so a wrong mapping shows one account's models to another. Keys are stored only as an HMAC under
     a random secret of this cache, never as given. At most ``max_entries`` catalogues are kept,
     least recently used evicted first. Keys whose catalogue has not loaded yet are held apart
     (at most ``max_unconfirmed``), so many unknown or wrong keys cannot evict loaded catalogues.
@@ -413,7 +417,24 @@ def _raise_if_unloaded(cache: _CardCache) -> None:
             from deapi_sdk._exceptions import DeapiError
 
             error = DeapiError("The model catalogue is not loaded")
-        raise error.with_traceback(None)
+        # A fresh exception per caller (same type and message, chained from the recorded one), so
+        # callers never share, and cannot alter, one exception object or its traceback.
+        raise _fresh_error(error) from error
+
+
+def _fresh_error(error: BaseException) -> BaseException:
+    try:
+        fresh = copy.copy(error)
+    except Exception:
+        from deapi_sdk._exceptions import DeapiError
+
+        fresh = DeapiError(str(error))
+    if fresh is error:  # pragma: no cover - copy.copy of an exception returns a new object
+        from deapi_sdk._exceptions import DeapiError
+
+        fresh = DeapiError(str(error))
+    fresh.__traceback__ = None
+    return fresh
 
 
 def _ensure_sync(client: Any, model: Any) -> _CardCache:

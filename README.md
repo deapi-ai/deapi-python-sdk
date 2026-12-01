@@ -151,7 +151,9 @@ async def handle(user_key: str) -> None:
 ```
 
 The key goes on each request, never on the shared pool. An empty `api_key` raises instead of
-falling back to `DEAPI_API_KEY`.
+falling back to `DEAPI_API_KEY`. To share one catalogue between an account's keys, pass
+`model_cache_key` (e.g. the account id), but only from an authenticated identity: clients with the
+same `model_cache_key` share the catalogue and its fetch-failure state.
 
 When the server's own caller gives up after a deadline, bound the rate-limit waits so a refused job
 is not quietly submitted after the caller has left (and then submitted again by its retry), and

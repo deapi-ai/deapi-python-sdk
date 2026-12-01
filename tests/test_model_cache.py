@@ -240,6 +240,23 @@ class TestExpiry:
         assert len(cache) == 0  # never loaded, so not counted
 
     @respx.mock
+    async def test_each_caller_gets_its_own_exception(self, clock: list[float]) -> None:
+        _models_route()
+        cache = ModelCardCache(retry_cooldown=300)
+        caught = []
+        for _ in range(3):
+            with pytest.raises(AuthenticationError) as info:
+                await _async("wrong-key", cache).models.cached_list()
+            caught.append(info.value)
+        assert len({id(e) for e in caught}) == 3  # never the same object twice
+        recorded = caught[0].__cause__
+        assert isinstance(recorded, AuthenticationError)
+        for exc in caught:
+            assert exc is not recorded and exc.__cause__ is recorded
+            assert type(exc) is AuthenticationError and exc.message == recorded.message
+            assert exc.status_code == 401
+
+    @respx.mock
     async def test_stale_catalogue_served_when_refresh_fails(self, clock: list[float]) -> None:
         route = respx.get(f"{V2}/models").mock(side_effect=[
             httpx.Response(200, json={"data": [_model("ModelA")], "meta": {"last_page": 1}}),
