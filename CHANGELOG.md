@@ -157,7 +157,10 @@ Pre-1.0, so a minor release. Details in Changed and Fixed below.
 - Error text built from a response body (`message`, `detail`) is cut to 2000 characters, ending in an
   ellipsis, so an unexpected body such as an HTML error page stays bounded (a client-side bound).
 - A model catalogue that could not be loaded raises a fresh exception for each caller (same type and
-  message, chained from the recorded one) instead of the same exception object for every caller.
+  message, its own `body` / `errors`) instead of the same exception object for every caller. The
+  failure is recorded and raised without its traceback, cause or context, and logged as text, so
+  nothing of the failed fetch (its frames hold the client that ran it) is kept or reaches another
+  client that shares the cache key.
 
 ## [0.7.0] - 2026-11-30
 

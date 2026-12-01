@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import threading
 import time as _time
+import types
 from typing import Any
 
 import httpx
@@ -249,12 +251,12 @@ class TestExpiry:
                 await _async("wrong-key", cache).models.cached_list()
             caught.append(info.value)
         assert len({id(e) for e in caught}) == 3  # never the same object twice
-        recorded = caught[0].__cause__
-        assert isinstance(recorded, AuthenticationError)
         for exc in caught:
-            assert exc is not recorded and exc.__cause__ is recorded
-            assert type(exc) is AuthenticationError and exc.message == recorded.message
-            assert exc.status_code == 401
+            assert type(exc) is AuthenticationError and exc.message == "Unauthenticated." and exc.status_code == 401
+            assert exc.__cause__ is None and exc.__suppress_context__
+        assert caught[0].body == caught[1].body and caught[0].body is not caught[1].body  # own copies
+        caught[0].body["message"] = "changed by one caller"  # type: ignore[index]
+        assert caught[1].body["message"] == "Unauthenticated."  # type: ignore[index]
 
     @respx.mock
     async def test_stale_catalogue_served_when_refresh_fails(self, clock: list[float]) -> None:
@@ -341,3 +343,93 @@ class TestCachedReads:
             client.images.generate_price(prompt="y", model="ModelA")
             assert client.models.cached_get("ModelA") is not None
         assert models.call_count == 1 and price.call_count == 2
+
+
+SECRET_A = "sk-test-secret-of-client-a"
+
+
+def _reachable_text(root: BaseException) -> list[str]:
+    """Every str / bytes reachable from ``root``: its chain, tracebacks, frame locals and attributes."""
+    found: list[str] = []
+    seen: set[int] = set()
+    stack: list[tuple[Any, int]] = [(root, 0)]
+    while stack:
+        obj, depth = stack.pop()
+        if obj is None or id(obj) in seen or depth > 25 or len(seen) > 200_000:
+            continue
+        seen.add(id(obj))
+        if isinstance(obj, str):
+            found.append(obj)
+        elif isinstance(obj, (bytes, bytearray)):
+            found.append(bytes(obj).decode("latin-1"))
+        elif isinstance(obj, BaseException):
+            stack += [(obj.__cause__, depth + 1), (obj.__context__, depth + 1), (obj.__traceback__, depth + 1),
+                      (obj.args, depth + 1), (vars(obj), depth + 1)]
+        elif isinstance(obj, types.TracebackType):
+            stack += [(obj.tb_frame, depth + 1), (obj.tb_next, depth)]
+        elif isinstance(obj, types.FrameType):
+            stack.append((dict(obj.f_locals), depth + 1))  # not f_back: the test's own frames are not the chain
+        elif isinstance(obj, dict):
+            stack += [(k, depth + 1) for k in obj] + [(v, depth + 1) for v in obj.values()]
+        elif isinstance(obj, (list, tuple, set, frozenset)):
+            stack += [(v, depth + 1) for v in obj]
+        elif hasattr(obj, "__dict__") and not isinstance(obj, type):
+            stack.append((vars(obj), depth + 1))
+    return found
+
+
+async def _fail_with_client_a(cache: ModelCardCache) -> None:
+    """Client A (its key unknown to the fake API) fails to load the shared catalogue; nothing of it is kept here."""
+    with pytest.raises(AuthenticationError):
+        await _async(SECRET_A, cache, model_cache_key="account-1").models.cached_list()
+
+
+class TestFailedFetchKeepsNothing:
+    @respx.mock
+    async def test_other_client_never_sees_the_first_clients_key(self, clock: list[float]) -> None:
+        _models_route()
+        cache = ModelCardCache(retry_cooldown=300)
+        await _fail_with_client_a(cache)
+        with pytest.raises(AuthenticationError) as info:  # client B, same model_cache_key, inside the cooldown
+            await _async("key-b", cache, model_cache_key="account-1").models.cached_list()
+        texts = _reachable_text(info.value)
+        assert texts  # the walk saw the exception's fields and frames
+        assert not any(SECRET_A in text for text in texts)
+
+    @respx.mock
+    def test_sync_other_client_never_sees_the_first_clients_key(self, clock: list[float]) -> None:
+        _models_route()
+        cache = ModelCardCache(retry_cooldown=300)
+
+        def fail_a() -> None:
+            with _sync(SECRET_A, cache, model_cache_key="account-1") as a, pytest.raises(AuthenticationError):
+                a.models.cached_list()
+
+        fail_a()
+        with _sync("key-b", cache, model_cache_key="account-1") as b, pytest.raises(AuthenticationError) as info:
+            b.models.cached_list()
+        assert not any(SECRET_A in text for text in _reachable_text(info.value))
+
+    @respx.mock
+    async def test_recorded_failure_keeps_no_frame(self, clock: list[float]) -> None:
+        _models_route()
+        cache = ModelCardCache(retry_cooldown=300)
+        await _fail_with_client_a(cache)
+        recorded = cache._entry(cache._key_for(SECRET_A, BASE, "account-1")).last_error
+        assert recorded is not None and recorded.__traceback__ is None
+        assert recorded.__cause__ is None and recorded.__context__ is None
+        gc.collect()
+        fetch_frames = [
+            obj for obj in gc.get_objects()
+            if isinstance(obj, types.FrameType) and obj.f_code.co_name in ("_fetch_async", "_fetch_sync")
+        ]
+        assert fetch_frames == []
+
+    def test_detached_copy_of_a_foreign_exception_drops_its_attributes(self) -> None:
+        from deapi_sdk._cards import _detached_error
+
+        original = httpx.ConnectError("connection refused", request=httpx.Request(
+            "GET", "https://api.example.com/x", headers={"Authorization": f"Bearer {SECRET_A}"}))
+        copy_ = _detached_error(original)
+        assert type(copy_) is httpx.ConnectError and str(copy_) == "connection refused"
+        assert not any(SECRET_A in text for text in _reachable_text(copy_))

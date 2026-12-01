@@ -196,7 +196,7 @@ class _CardCache:
         self.parsed: dict[str, ModelInfo] | None = None  # slug -> ModelInfo, built on first use
         self.fetched_at = 0.0  # monotonic time of the last successful fetch
         self.retry_at = 0.0  # monotonic time before which a failed fetch is not retried
-        self.last_error: Exception | None = None  # why the last fetch failed (cleared by a success)
+        self.last_error: BaseException | None = None  # why the last fetch failed (cleared by a success)
         self.tlock = threading.Lock()  # serialises the sync fetch
         self.lock: Any = None  # asyncio.Lock, created lazily inside a running loop
         self.lock_loop: Any = None  # the loop ``lock`` belongs to
@@ -223,11 +223,12 @@ class _CardCache:
         """Log a failed fetch and hold off retrying for a cooldown; any stale cards are kept."""
         cooldown = self.owner.retry_cooldown
         self.retry_at = time.monotonic() + cooldown
-        self.last_error = exc
+        # Kept without its traceback or chain: the failed fetch's frames hold the client (and its key).
+        self.last_error = _detached_error(exc)
         logger.warning(
             "Could not load the model catalogue (%s: %s); model card defaults %s "
             "(will retry in %d s).",
-            type(exc).__name__, exc,
+            type(exc).__name__, str(exc),  # text only: a log record must not keep the exception alive
             "may be stale" if self.cards is not None else
             "were not applied, so unset parameters (width, height, steps, ...) will be sent empty",
             int(cooldown),
@@ -417,23 +418,44 @@ def _raise_if_unloaded(cache: _CardCache) -> None:
             from deapi_sdk._exceptions import DeapiError
 
             error = DeapiError("The model catalogue is not loaded")
-        # A fresh exception per caller (same type and message, chained from the recorded one), so
-        # callers never share, and cannot alter, one exception object or its traceback.
-        raise _fresh_error(error) from error
+        # A fresh copy per caller, raised without a chain: callers never share one exception object,
+        # and nothing of the failed fetch (its traceback, or the client in its frames) reaches them.
+        raise _detached_error(error) from None
 
 
-def _fresh_error(error: BaseException) -> BaseException:
+_PLAIN = (str, int, float, bool, type(None))
+
+
+def _detached_error(error: BaseException) -> BaseException:
+    """A copy of ``error`` that holds nothing of where it was raised.
+
+    Same type and message; no traceback, cause or context; its own copies of ``body`` / ``errors``
+    and any other dict or list attribute. A ``DeapiError`` keeps its fields (status code, code,
+    ...); another exception is rebuilt from plain ``args`` only, so attributes such as a request
+    object (with its headers) are not carried over. When that is not possible it becomes a
+    ``DeapiError`` with the same text.
+    """
+    from deapi_sdk._exceptions import DeapiError
+
+    fresh: BaseException
     try:
-        fresh = copy.copy(error)
+        if isinstance(error, DeapiError):
+            fresh = copy.copy(error)
+            for name, value in vars(fresh).items():
+                if isinstance(value, (dict, list)):
+                    setattr(fresh, name, copy.deepcopy(value))
+        elif all(isinstance(arg, _PLAIN) for arg in error.args):
+            fresh = type(error)(*error.args)
+        else:
+            fresh = DeapiError(str(error))
     except Exception:
-        from deapi_sdk._exceptions import DeapiError
-
         fresh = DeapiError(str(error))
-    if fresh is error:  # pragma: no cover - copy.copy of an exception returns a new object
-        from deapi_sdk._exceptions import DeapiError
-
+    if fresh is error:  # pragma: no cover - both branches build a new object
         fresh = DeapiError(str(error))
     fresh.__traceback__ = None
+    fresh.__cause__ = None
+    fresh.__context__ = None
+    fresh.__suppress_context__ = True
     return fresh
 
 
