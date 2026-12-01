@@ -342,7 +342,7 @@ Requests and responses have the OpenAI Chat Completions shape, plus deAPI's extr
 completion = client.chat.completions.create(
     model="seed-2.0-mini",
     messages=[{"role": "user", "content": "Say hello in five words."}],
-    reasoning_effort="none",          # none | minimal (off) | low | medium | high | xhigh | max
+    reasoning_effort="none",          # none (off) | minimal | low | medium | high | xhigh | max
     max_tokens=32,                    # any other Chat Completions parameter works the same way
 )
 print(completion.text)                # choices[0].message.content
@@ -371,8 +371,10 @@ through as keyword arguments. Errors raise the usual SDK exceptions (`Authentica
 `ValidationError` for a 400, `InsufficientBalanceError` when the account is out of credit,
 `RateLimitError`). A chat request is sent **once** and never retried automatically, not even after
 a 429: every accepted request is billed, so retrying is up to you. For long non-streamed answers
-raise `timeout=` (per call) or use `stream=True`. Not every model takes every `reasoning_effort`
-value (an unsupported one is a `ValidationError` listing the supported ones). `max_tokens` counts
+raise `timeout=` (per call) or use `stream=True`. `reasoning_effort="none"` turns reasoning off on
+most models. Not every model takes every `reasoning_effort` value, `tool_choice="required"` (or a
+named function) or `stop` (some models take `stop` only with reasoning off); the API rejects those
+with a `ValidationError` that says why. `max_tokens` counts
 reasoning tokens too: with reasoning on, a small cap can end the answer before any text.
 See the [OpenAI compatibility docs](https://docs.deapi.ai/openai-compatibility) for the
 parameters each model supports.

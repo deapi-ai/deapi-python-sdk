@@ -138,7 +138,7 @@ class ChatCompletions:
                 Unless you pass ``stream_options``, the SDK sends ``{"include_usage": True}``, so
                 the last chunk (empty ``choices``) carries ``usage`` with ``cost``; pass
                 ``stream_options={"include_usage": False}`` to leave it out.
-            reasoning_effort: ``"none"`` | ``"minimal"`` (reasoning off) | ``"low"`` | ``"medium"`` |
+            reasoning_effort: ``"none"`` (reasoning off) | ``"minimal"`` | ``"low"`` | ``"medium"`` |
                 ``"high"`` | ``"xhigh"`` | ``"max"``. Not every model takes every value; an
                 unsupported one is a ``ValidationError`` (400) listing the supported values.
             timeout: Per-request timeout in seconds (default: the client's). For a stream it is
