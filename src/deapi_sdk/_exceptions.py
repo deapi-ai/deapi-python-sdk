@@ -184,7 +184,7 @@ class ActiveKeyLimitReachedError(ValidationError):
 
 
 class SyncTranscriptionUnavailableError(DeapiError):
-    """Synchronous transcription is not available for this account.
+    """Synchronous transcription is not available for this request.
 
     Raised by ``transcription.transcribe_sync()`` and ``transcribe_sync_price()`` for a 404, or for a
     422 that rejects ``model``. Every instance is also a ``NotFoundError`` (404) or a
@@ -204,8 +204,8 @@ class _SyncTranscriptionModelError(SyncTranscriptionUnavailableError, Validation
 def sync_transcription_unavailable(exc: DeapiError) -> SyncTranscriptionUnavailableError | None:
     """Return the ``SyncTranscriptionUnavailableError`` for ``exc``, or None if it is another error.
 
-    A 404 (``NotFoundError``) or a 422 whose ``errors`` name ``model`` means the account cannot use
-    synchronous transcription. Other 422s (the file, the balance) are left as they are.
+    A 404 (``NotFoundError``) or a 422 whose ``errors`` name ``model`` means synchronous
+    transcription is not available for the request. Other 422s (the file, the balance) are left as they are.
     """
     kwargs: dict[str, Any] = {"status_code": exc.status_code, "body": exc.body, "code": exc.code}
     if isinstance(exc, NotFoundError):
@@ -219,10 +219,10 @@ def sync_transcription_unavailable(exc: DeapiError) -> SyncTranscriptionUnavaila
 
 
 def is_sync_transcription_unavailable(error: BaseException) -> bool:
-    """True when ``error`` (from a synchronous transcription endpoint) means the account has no access.
+    """True when ``error`` (from a synchronous transcription endpoint) means it is not available.
 
-    Synchronous transcription is in limited availability: an account without access gets a 404, or
-    a 422 on ``model``. The SDK's own ``transcribe_sync()`` and ``transcribe_sync_price()`` already
+    A 404 or a 422 on ``model`` means synchronous transcription is not available for the request.
+    The SDK's own ``transcribe_sync()`` and ``transcribe_sync_price()`` already
     raise ``SyncTranscriptionUnavailableError`` for these; this is for requests sent another way
     (``client.request()``). Other 422s (the file, the balance) are False.
     """

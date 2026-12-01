@@ -72,6 +72,11 @@ Pre-1.0, so a minor release. Details in Changed and Fixed below.
 
 ### Changed
 
+- Synchronous (fast) transcription is now available to all accounts; the limited-availability
+  notes were removed from the docstrings, README, API reference and example. A 404 / 422 on
+  `model` is still raised as `SyncTranscriptionUnavailableError` (also a `NotFoundError` /
+  `ValidationError`), now described as synchronous transcription not being available for the
+  request.
 - An explicit empty `api_key` (`""` or whitespace) now raises `ValueError` instead of falling back to
   `DEAPI_API_KEY`; the environment is read only when `api_key` is omitted. A server that builds a client
   per user can no longer send its own key for a user whose key is empty.

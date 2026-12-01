@@ -305,8 +305,8 @@ class Transcription:
         them is rejected with a ``ValidationError`` on ``source_file`` that states the limit. The
         language is detected and returned.
 
-        Synchronous transcription is in limited availability; accounts without access get a 404
-        or a 422 on ``model``, raised as ``SyncTranscriptionUnavailableError``.
+        A 404 or a 422 on ``model`` means synchronous transcription is not available for the
+        request; it is raised as ``SyncTranscriptionUnavailableError``.
 
         Args:
             source_file: A short audio clip (``Path``, ``bytes`` or a binary file object): mp3, wav,
@@ -316,7 +316,8 @@ class Transcription:
             ts_level: ``segment`` (the default with timestamps) or ``word`` (segments with ``words``).
 
         Raises:
-            SyncTranscriptionUnavailableError: The account cannot use synchronous transcription.
+            SyncTranscriptionUnavailableError: Synchronous transcription is not available for this
+                request (a 404, or a 422 on ``model``).
             ValidationError: Bad file (too long, too large, unsupported type) or other bad input;
                 a ``source_file`` error also points to ``create()``.
             InsufficientBalanceError: Not enough credit.

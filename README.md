@@ -326,9 +326,8 @@ for seg in result.segments or []:          # only with timestamps
 quote = client.transcription.transcribe_sync_price(duration_seconds=30)   # or source_file=...
 ```
 
-Synchronous transcription is in limited availability; accounts without access get a 404 or a 422
-on `model`. Both are raised as `SyncTranscriptionUnavailableError` (also a `NotFoundError` /
-`ValidationError`). Clip limits are enforced by the API: a clip that is too long or too large is a
+A 404 or a 422 on `model` means synchronous transcription is not available for the request; both
+are raised as `SyncTranscriptionUnavailableError` (also a `NotFoundError` / `ValidationError`). Clip limits are enforced by the API: a clip that is too long or too large is a
 `ValidationError` on `source_file`; its message states the limit and points to `create()`.
 
 ### Chat (LLMs)
@@ -685,8 +684,8 @@ except DeapiError as e:
 Existing `except AccountSuspendedError` and `except ValidationError` handlers keep working.
 
 `transcription.transcribe_sync()` and `transcribe_sync_price()` raise
-`SyncTranscriptionUnavailableError` when the account cannot use synchronous transcription (a 404,
-or a 422 on `model`). It is also a `NotFoundError` or a `ValidationError`, so those handlers still
+`SyncTranscriptionUnavailableError` when synchronous transcription is not available for the
+request (a 404, or a 422 on `model`). It is also a `NotFoundError` or a `ValidationError`, so those handlers still
 catch it.
 
 A request that names a retired model gets `ModelRetiredError` (HTTP 410) before any job is created:
