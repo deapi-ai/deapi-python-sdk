@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 _ONE_MILLION = 1_000_000
 
-# Values the API accepts for ``reasoning_effort``; "none" and "minimal" turn reasoning off.
+# Values the API accepts for ``reasoning_effort``; "none" turns reasoning off on most models.
 # Not every model takes every value (the API answers 400 with the supported list).
 ReasoningEffort: TypeAlias = Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"]
 

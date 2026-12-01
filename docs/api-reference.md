@@ -573,7 +573,7 @@ completion = client.chat.completions.create(
     messages: Sequence[dict | BaseModel],        # OpenAI-style dicts, or a message returned by the SDK
     stream: bool = False,                        # True -> ChatCompletionStream
     reasoning_effort: ReasoningEffort | str | None = None,
-                                                 # "none" | "minimal" (off) | "low" | "medium" | "high"
+                                                 # "none" (off) | "minimal" | "low" | "medium" | "high"
                                                  # | "xhigh" | "max"; not every model takes every value
     timeout: float | None = None,                # per request; for a stream, the longest gap between chunks
     **params,                                    # any other Chat Completions parameter: max_tokens,
