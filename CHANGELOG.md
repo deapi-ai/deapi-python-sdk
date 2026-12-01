@@ -3,6 +3,16 @@
 All notable changes to this project are documented in this file.
 Versions follow [Semantic Versioning](https://semver.org/) (pre-1.0: minor versions may contain breaking changes).
 
+## [Unreleased]
+
+### Changed
+
+- Synchronous (fast) transcription is now available to all accounts; the limited-availability
+  notes were removed from the docstrings, README, API reference and example. Error handling for
+  a 404 / 422 on `model` is unchanged: it is still raised as `SyncTranscriptionUnavailableError`
+  (also a `NotFoundError` / `ValidationError`), now described as synchronous transcription not
+  being available for the request.
+
 ## [0.7.0] - 2026-11-30
 
 ### Added

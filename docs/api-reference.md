@@ -408,9 +408,8 @@ class SyncTranscriptionResult(BaseModel):
     segments: list[TranscriptSegment] | None   # only with timestamps; words only at ts_level="word"
 ```
 
-Synchronous transcription is in limited availability; accounts without access get a 404 or a 422
-on `model`, raised as `SyncTranscriptionUnavailableError` (also a `NotFoundError` /
-`ValidationError`). The SDK does not check clip limits itself (the API sets them and they can
+A 404 or a 422 on `model` means synchronous transcription is not available for the request; it is
+raised as `SyncTranscriptionUnavailableError` (also a `NotFoundError` / `ValidationError`). The SDK does not check clip limits itself (the API sets them and they can
 change): a clip that is too long or a bad file is a `ValidationError` on `source_file`, with the
 API's message (which states the limit) followed by a pointer to `create()`.
 Missing credit is an `InsufficientBalanceError`, and the rate limit (shared with `create()`) a
@@ -982,8 +981,8 @@ authentication failures during the channel authorization surface as the usual `A
 the **account** has no credit. They need different fixes (raise the key's limit vs. top up).
 
 `SyncTranscriptionUnavailableError` is raised by `transcription.transcribe_sync()` /
-`transcribe_sync_price()` when the account cannot use synchronous transcription. Each instance is
-also a `NotFoundError` (404) or a `ValidationError` (422 on `model`).
+`transcribe_sync_price()` when synchronous transcription is not available for the request. Each
+instance is also a `NotFoundError` (404) or a `ValidationError` (422 on `model`).
 
 Backward compatibility: `except AccountSuspendedError` (it used to catch every 403) and
 `except ValidationError` (still catches `InsufficientBalanceError`) keep working. Catch
