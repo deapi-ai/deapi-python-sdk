@@ -134,6 +134,9 @@ Pre-1.0, so a minor release. Details in Changed and Fixed below.
   the same pointer to the regular transcription as `transcribe_sync()`, also when it was quoted from
   `duration_seconds` (a 422 on `duration_seconds`, not only on `source_file`). The pointer names
   `create_price()`; the error stays a `ValidationError` with the API's message, `errors` and `body`.
+- Ids are validated before they go into a URL: `jobs.status()` / `jobs.get()` / `Job` and the
+  `keys` methods refuse an empty id, `.` or `..` (`ValueError`) and percent-encode the rest as one path
+  segment, so an id can no longer reach another endpoint or add a query.
 
 ## [0.7.0] - 2026-11-30
 
