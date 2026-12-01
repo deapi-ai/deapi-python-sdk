@@ -8,7 +8,7 @@ from typing import Any
 import httpx
 
 from deapi_sdk._cards import ModelCardCache
-from deapi_sdk._client import AsyncHTTPClient, RequestFiles, SyncHTTPClient, check_method
+from deapi_sdk._client import AsyncHTTPClient, RequestFiles, SyncHTTPClient, check_method, check_request_files
 from deapi_sdk._config import ClientConfig
 from deapi_sdk._exceptions import (
     AccountSuspendedError,
@@ -260,6 +260,7 @@ class DeapiClient:
         errors, every other method only on 429 or a connection that was never established.
         An empty 2xx body returns ``{}``; nothing is unwrapped (``data`` stays in the result).
         """
+        check_request_files(files)
         return self._http_client.request(
             check_method(method),
             self._http_client._resolve_path(path),
@@ -410,6 +411,7 @@ class AsyncDeapiClient:
         Async twin of :meth:`DeapiClient.request`: same ``path`` rules, body options, errors and
         retries as the typed methods.
         """
+        check_request_files(files)
         return await self._http_client.request(
             check_method(method),
             self._http_client._resolve_path(path),

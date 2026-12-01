@@ -151,7 +151,11 @@ Pre-1.0, so a minor release. Details in Changed and Fixed below.
   `..;x` and control characters are refused like their plain forms) and accepts only GET, POST, PUT,
   PATCH, DELETE, HEAD and OPTIONS as `method` (`ValueError` otherwise).
 - A file tuple's content type with a line break or another control character is refused
-  (`ValueError`) instead of being written into the multipart part's headers.
+  (`ValueError`) instead of being written into the multipart part's headers. The same check applies
+  to the parts given to `client.request(files=...)` (their content type and extra part headers; a
+  header name must not contain `:`).
+- `client.request()` refuses a path whose percent-decoded form has a query or fragment (`%3F`,
+  `%23`), as its docstring says, not only a literal `?` or `#`.
 - Realtime: the channel authorization (which carries the API key) is only sent to the
   `auth_endpoint` from `GET /websocket` when it has the API's own origin (scheme, host and port of
   `base_url`); any other is ignored, with a warning, and `{base_url}/broadcasting/auth` is used.

@@ -60,6 +60,42 @@ def check_method(method: str) -> str:
     return method.strip().upper()
 
 
+def _has_control(text: str) -> bool:
+    return any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text)
+
+
+def check_request_files(files: Any) -> None:
+    """Check the multipart parts given to ``client.request(files=...)`` before they are sent.
+
+    A part's content type and extra headers become header lines of the part, so they must be
+    strings without line breaks or other control characters (header names also without ``:``);
+    otherwise ``ValueError`` (``TypeError`` for a value of the wrong type). Filenames and field
+    names need no check: httpx escapes them.
+    """
+    if files is None:
+        return
+    items = files.items() if isinstance(files, Mapping) else files
+    for item in items:
+        if not (isinstance(item, tuple) and len(item) == 2):
+            raise TypeError("files must be a mapping, or a sequence of (field, part) pairs")
+        field, part = item
+        if not isinstance(part, tuple):
+            continue
+        if len(part) >= 3 and part[2] is not None:
+            if not isinstance(part[2], str):
+                raise TypeError(f"files[{field!r}]: the content type must be a str or None")
+            if _has_control(part[2]):
+                raise ValueError(f"files[{field!r}]: the content type must not contain control characters")
+        if len(part) >= 4 and part[3] is not None:
+            if not isinstance(part[3], Mapping):
+                raise TypeError(f"files[{field!r}]: the part headers must be a mapping")
+            for name, value in part[3].items():
+                if not (isinstance(name, str) and isinstance(value, str)):
+                    raise TypeError(f"files[{field!r}]: part header names and values must be str")
+                if _has_control(name) or ":" in name or _has_control(value):
+                    raise ValueError(f"files[{field!r}]: part header {name!r} has a control character or ':'")
+
+
 def _fully_decoded(path: str) -> str:
     """``path`` percent-decoded until it no longer changes (bounded), for the safety checks only."""
     for _ in range(8):
@@ -113,13 +149,13 @@ class BaseClient:
         cleaned = path.strip().lstrip("/")
         if not cleaned:
             raise ValueError("path is empty")
-        if "?" in cleaned or "#" in cleaned:
-            raise ValueError(f"path must not contain a query or fragment (use params=): {path!r}")
         decoded = _fully_decoded(cleaned)
         for form in (cleaned, decoded):
+            if "?" in form or "#" in form:
+                raise ValueError(f"path must not contain a query or fragment (use params=): {path!r}")
             if "://" in form or form.startswith("/") or "\\" in form:
                 raise ValueError(f"path must be relative to the API prefix, not a URL: {path!r}")
-            if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in form):
+            if _has_control(form):
                 raise ValueError(f"path must not contain control characters: {path!r}")
             if any(segment.split(";", 1)[0] in (".", "..") for segment in form.split("/")):
                 raise ValueError(f"path must not contain '.' or '..' segments: {path!r}")

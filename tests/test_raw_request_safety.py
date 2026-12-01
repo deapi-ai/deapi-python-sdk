@@ -52,3 +52,52 @@ class TestRawRequestMethods:
         async with AsyncDeapiClient(api_key=TEST_API_KEY, base_url=TEST_BASE_URL) as client:
             with pytest.raises(ValueError, match="method"):
                 await client.request("TRACE", "x")
+
+
+class TestRawRequestDecodedQuery:
+    @pytest.mark.parametrize("path", ["jobs/x%3Fa=1", "jobs/x%23frag", "jobs/x%253Fa", "a?b", "a#b"])
+    def test_query_or_fragment_refused_also_encoded(self, path: str) -> None:
+        with _client() as client, pytest.raises(ValueError, match="query or fragment"):
+            client.request("GET", path)
+
+
+class TestRawRequestFiles:
+    @pytest.mark.parametrize(
+        "files",
+        [
+            {"image": ("a.png", b"x", "image/png\r\nX-Extra: 1")},
+            [("image", ("a.png", b"x", "image/png\n"))],
+            {"image": ("a.png", b"x", "image/png", {"X-Note": "a\r\nb"})},
+            {"image": ("a.png", b"x", "image/png", {"X-Bad:Name": "v"})},
+            {"image": ("a.png", b"x", "image/\x00png")},
+        ],
+    )
+    def test_control_characters_in_part_headers_refused(self, files: object) -> None:
+        with _client() as client, pytest.raises(ValueError):
+            client.request("POST", "images/edits", data={"prompt": "p"}, files=files)  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize(
+        "files",
+        [{"image": ("a.png", b"x", 5)}, {"image": ("a.png", b"x", "image/png", ["X: y"])}, ["image"]],
+    )
+    def test_wrong_types_refused(self, files: object) -> None:
+        with _client() as client, pytest.raises(TypeError):
+            client.request("POST", "images/edits", files=files)  # type: ignore[arg-type]
+
+    @respx.mock
+    def test_valid_parts_are_sent(self) -> None:
+        route = respx.post(f"{V2}/images/edits").mock(return_value=httpx.Response(200, json={"ok": True}))
+        files = [
+            ("images[]", ("a.png", b"1", "image/png")),
+            ("images[]", ("b.png", b"2", None, {"X-Note": "ok"})),
+            ("images[]", b"3"),
+        ]
+        with _client() as client:
+            client.request("POST", "images/edits", data={"prompt": "p"}, files=files)
+        body = route.calls.last.request.content.decode("latin-1")
+        assert body.count('name="images[]"') == 3 and "X-Note: ok" in body
+
+    async def test_async_refused(self) -> None:
+        async with AsyncDeapiClient(api_key=TEST_API_KEY, base_url=TEST_BASE_URL) as client:
+            with pytest.raises(ValueError):
+                await client.request("POST", "x", files={"f": ("a", b"x", "text/plain\r\nA: b")})
