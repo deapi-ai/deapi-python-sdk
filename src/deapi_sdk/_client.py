@@ -32,6 +32,7 @@ from deapi_sdk._exceptions import (
     RateLimitError,
     ServerError,
     ValidationError,
+    clip_message,
 )
 
 # Multipart file parts accepted by the low-level ``request()`` / ``post()``, mirroring what httpx
@@ -188,6 +189,7 @@ class BaseClient:
             message = body.get("error")
         if not isinstance(message, str) or not message:
             message = response.text or f"HTTP {status}"
+        message = clip_message(message)  # a non-JSON body (an HTML error page) can be large
 
         raw_code = source.get("code")
         code = raw_code if isinstance(raw_code, str) and raw_code else None

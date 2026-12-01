@@ -149,6 +149,8 @@ Pre-1.0, so a minor release. Details in Changed and Fixed below.
 - Realtime: the channel authorization (which carries the API key) is only sent to the
   `auth_endpoint` from `GET /websocket` when it has the API's own origin (scheme, host and port of
   `base_url`); any other is ignored, with a warning, and `{base_url}/broadcasting/auth` is used.
+- Error text built from a response body (`message`, `detail`) is cut to 2000 characters, ending in an
+  ellipsis, so an unexpected body such as an HTML error page stays bounded (a client-side bound).
 
 ## [0.7.0] - 2026-11-30
 

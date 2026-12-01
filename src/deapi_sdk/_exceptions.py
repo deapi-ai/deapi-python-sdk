@@ -2,6 +2,15 @@ from __future__ import annotations
 
 from typing import Any
 
+# Longest error text the SDK builds from a response body (message, detail). A client-side bound so an
+# unexpected body (an HTML error page, a huge field list) cannot flood logs or a caller's output.
+MAX_MESSAGE_LENGTH = 2000
+
+
+def clip_message(text: str, limit: int = MAX_MESSAGE_LENGTH) -> str:
+    """``text`` cut to ``limit`` characters, ending in an ellipsis when it was longer."""
+    return text if len(text) <= limit else text[: limit - 1] + "\u2026"
+
 
 class DeapiError(Exception):
     """Base exception for all SDK errors.
@@ -46,6 +55,7 @@ def format_error_detail(message: str, errors: dict[str, list[str]] | None) -> st
 
     The text of :attr:`DeapiError.detail`; usable on an error body from elsewhere (normalise it
     first: each value a list of strings). A list without field names (key ``"_"``) is listed as is.
+    The result is cut to ``MAX_MESSAGE_LENGTH`` characters (ending in an ellipsis).
     """
     details = [
         msg if field == "_" else f"{field}: {msg}"
@@ -53,8 +63,8 @@ def format_error_detail(message: str, errors: dict[str, list[str]] | None) -> st
         for msg in msgs
     ]
     if not details or (len(details) == 1 and details[0].endswith(message)):
-        return message
-    return f"{message} [{'; '.join(details)}]"
+        return clip_message(message)
+    return clip_message(f"{message} [{'; '.join(details)}]")
 
 
 class AuthenticationError(DeapiError):
