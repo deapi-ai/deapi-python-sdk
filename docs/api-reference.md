@@ -897,7 +897,9 @@ variable, then the value from `GET /websocket` (`client.websocket_config()`, bel
 When `client_id`, `ws_url` and `app_key` are all set (arguments or environment), no extra request is
 made. Otherwise the SDK fetches the parameters **once at connect time** (`connect()` / `with` /
 `await connect()` / `async with`; constructors do no I/O), fills only the missing fields and keeps the
-result for reconnects. When discovery ran, the returned `auth_endpoint` is used to authorize the channel.
+result for reconnects. When discovery ran, the returned `auth_endpoint` is used to authorize the channel
+when it is on the API's own origin (the scheme, host and port of `base_url`); any other is ignored
+and the default `{base_url}/broadcasting/auth` is used, since the authorization carries the API key.
 
 When the API does not provide these settings (`GET /websocket` answers 404), the SDK uses the
 built-in production WebSocket server and its public app key for whatever is missing, so only the

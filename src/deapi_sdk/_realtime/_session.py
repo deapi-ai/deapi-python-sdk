@@ -6,12 +6,14 @@ import asyncio
 import concurrent.futures
 import contextlib
 import inspect
+import logging
 import os
 import queue
 import threading
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
+from urllib.parse import urlsplit
 
 from deapi_sdk._config import _DEFAULT_BASE_URL
 from deapi_sdk._exceptions import NotFoundError, RealtimeError
@@ -31,6 +33,8 @@ if TYPE_CHECKING:
 
 _T = TypeVar("_T")
 
+logger = logging.getLogger("deapi")
+
 ProgressCallback = Callable[[JobStatusEvent], Any]
 """Called with every status event of the awaited job. The async API also accepts ``async def`` callbacks."""
 
@@ -40,6 +44,33 @@ _CONFIRM_INTERVAL = 1.0
 # Longest single blocking wait in the sync API, so Ctrl+C stays responsive.
 _SYNC_WAIT_SLICE = 0.5
 _EXECUTOR_SHUTDOWN_TIMEOUT = 5.0
+
+
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _origin(url: str) -> tuple[str, str, int] | None:
+    """``(scheme, host, port)`` of an http(s) URL without credentials, else None."""
+    try:
+        parts = urlsplit(url.strip())
+        port = parts.port
+    except ValueError:
+        return None
+    scheme = parts.scheme.lower()
+    if scheme not in _DEFAULT_PORTS or not parts.hostname or parts.username is not None or parts.password is not None:
+        return None
+    return scheme, parts.hostname.lower(), port if port is not None else _DEFAULT_PORTS[scheme]
+
+
+def _origin_text(url: str) -> str:
+    origin = _origin(url)
+    return f"{origin[0]}://{origin[1]}:{origin[2]}" if origin else "unknown"
+
+
+def same_origin(url: str, base_url: str) -> bool:
+    """True when ``url`` has the scheme, host and port of ``base_url`` (so https unless the API is http)."""
+    origin = _origin(url)
+    return origin is not None and origin == _origin(base_url)
 
 
 class HasRequestId(Protocol):
@@ -97,6 +128,7 @@ class _Settings:
         self.url: str | None = None
         self.discovered = False
         self.auth_url = f"{config.base_url.rstrip('/')}{protocol.BROADCASTING_AUTH_PATH}"
+        self._base_url = config.base_url
         self.discovery_url: str = http._resolve_endpoint("websocket")
         self.user_agent = config._user_agent
         self.connect_timeout = connect_timeout
@@ -123,7 +155,14 @@ class _Settings:
             client_id, channel = discovered.client_id.strip(), discovered.channel
         self._finish(client_id, self._ws_url or conn.url, self._app_key or conn.key, channel)
         if discovered.auth_endpoint:
-            self.auth_url = discovered.auth_endpoint
+            # The channel authorization carries the API key, so it only goes to the API's own origin.
+            if same_origin(discovered.auth_endpoint, self._base_url):
+                self.auth_url = discovered.auth_endpoint
+            else:
+                logger.warning(
+                    "Ignoring the discovered auth_endpoint: it is not on the API's origin (%s); "
+                    "using %s.", _origin_text(self._base_url), self.auth_url,
+                )
         self.discovered = True
 
     def apply_builtin(self, cause: NotFoundError) -> None:

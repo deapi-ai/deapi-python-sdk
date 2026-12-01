@@ -34,6 +34,10 @@ Pre-1.0, so a minor release. Details in Changed and Fixed below.
 - `video.generate_price()` takes what the quote endpoint takes: `model`, `width`, `height`, `frames`,
   `fps`, `steps`, `guidance`. `prompt`, `seed` and `negative_prompt` are gone (the endpoint does not
   take them and they do not change the price); passing them is a `TypeError`.
+- Values that could reach another endpoint are refused locally (`ValueError`): an id that is empty,
+  `.` or `..`; a `client.request()` path whose percent-decoded form has `..` segments, slashes at the
+  start or backslashes; a `method` other than GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS.
+  Realtime ignores a discovered `auth_endpoint` that is not on the API's origin.
 
 ### Added
 
@@ -142,6 +146,9 @@ Pre-1.0, so a minor release. Details in Changed and Fixed below.
   PATCH, DELETE, HEAD and OPTIONS as `method` (`ValueError` otherwise).
 - A file tuple's content type with a line break or another control character is refused
   (`ValueError`) instead of being written into the multipart part's headers.
+- Realtime: the channel authorization (which carries the API key) is only sent to the
+  `auth_endpoint` from `GET /websocket` when it has the API's own origin (scheme, host and port of
+  `base_url`); any other is ignored, with a warning, and `{base_url}/broadcasting/auth` is used.
 
 ## [0.7.0] - 2026-11-30
 
