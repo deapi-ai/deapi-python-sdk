@@ -8,7 +8,7 @@ import httpx
 import pytest
 import respx
 
-from deapi_sdk import AsyncDeapiClient, DeapiClient
+from deapi_sdk import AsyncDeapiClient, DeapiClient, ValidationError
 
 V2 = "https://test.deapi.ai/api/v2"
 SUBMIT = {"data": {"request_id": "req-1"}}
@@ -71,9 +71,17 @@ class TestGenerations:
         with pytest.raises(ValueError, match="webhook_url"):
             client.images.generate(prompt="cat", model="m", webhook_secret=SECRET)
 
-    def test_short_secret(self, client: DeapiClient) -> None:
-        with pytest.raises(ValueError, match="32"):
+    @respx.mock
+    def test_short_secret_is_left_to_the_api(self, client: DeapiClient) -> None:
+        # Length rules are the API's: no local limit, the API's 422 is a ValidationError.
+        body = {"message": "The webhook secret field must be at least 32 characters.",
+                "errors": {"webhook_secret": ["The webhook secret field must be at least 32 characters."]}}
+        route = respx.post(f"{V2}/images/generations").mock(
+            return_value=httpx.Response(422, json=body))
+        with pytest.raises(ValidationError) as info:
             client.images.generate(prompt="cat", model="m", webhook_url=HOOK, webhook_secret="short")
+        assert _json(route)["webhook_secret"] == "short"
+        assert info.value.errors == body["errors"]
 
     @respx.mock
     async def test_async_parity(self, async_client: AsyncDeapiClient) -> None:
@@ -349,7 +357,8 @@ class TestMusic:
             client.audio.compose(caption="c", model="m", duration=10, webhook_secret=SECRET)
         with pytest.raises(ValueError):
             client.audio.compose(
-                caption="c", model="m", duration=10, reference_audio=b"ID3", webhook_url=HOOK, webhook_secret="x",
+                caption="c", model="m", duration=10, reference_audio=b"ID3", webhook_url="http://x.io",
+                webhook_secret=SECRET,
             )
 
     @respx.mock

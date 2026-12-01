@@ -5,6 +5,7 @@ import time
 from typing import TYPE_CHECKING
 
 from deapi_sdk._exceptions import JobTimeoutError
+from deapi_sdk._paths import path_segment
 from deapi_sdk._types import JobStatus
 from deapi_sdk.types.common import JobResult
 
@@ -29,10 +30,11 @@ class Job:
         self.request_id = request_id
         self._client = client
         self._status_url = status_url
+        self._path = path_segment(request_id, "request_id")  # one path segment: never another endpoint
 
     def status(self) -> JobResult:
         """Poll once and return current status."""
-        url = f"{self._status_url}/{self.request_id}"
+        url = f"{self._status_url}/{self._path}"
         resp = self._client.get(url)
         return JobResult.model_validate(resp.get("data", resp))
 
@@ -83,10 +85,11 @@ class AsyncJob:
         self.request_id = request_id
         self._client = client
         self._status_url = status_url
+        self._path = path_segment(request_id, "request_id")  # one path segment: never another endpoint
 
     async def status(self) -> JobResult:
         """Poll once and return current status."""
-        url = f"{self._status_url}/{self.request_id}"
+        url = f"{self._status_url}/{self._path}"
         resp = await self._client.get(url)
         return JobResult.model_validate(resp.get("data", resp))
 

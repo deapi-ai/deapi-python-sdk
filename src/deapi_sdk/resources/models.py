@@ -4,6 +4,7 @@ import builtins
 import warnings
 from typing import Any
 
+from deapi_sdk._cards import acatalogue, catalogue
 from deapi_sdk._client import AsyncHTTPClient, SyncHTTPClient
 from deapi_sdk.types.common import ModelInfo, ModelsResponse
 
@@ -108,6 +109,23 @@ class Models:
         """Find a model by slug in the full catalogue, or ``None`` if not available."""
         return _find(self.list_all(), slug)
 
+    def cached_list(self) -> builtins.list[ModelInfo]:
+        """Every model of the account, from the client's model cache (the catalogue used for card defaults).
+
+        Fetched on first use and refreshed after the cache's ``ttl``; clients sharing a
+        :class:`~deapi_sdk.ModelCardCache` share it. Raises the fetch error when no catalogue
+        could be loaded; a stale one is returned when a refresh fails. Treat the models as read-only.
+        """
+        return builtins.list(catalogue(self._client).model_infos().values())
+
+    def cached_get(self, slug: str) -> ModelInfo | None:
+        """A model by slug from the client's model cache, or ``None`` if the account does not have it.
+
+        A slug missing from a catalogue older than the cache's ``miss_cooldown`` refetches it
+        once, so a model the account just gained is found. Errors as :meth:`cached_list`.
+        """
+        return catalogue(self._client, slug).model_infos().get(slug)
+
 
 class AsyncModels:
     """Async models listing resource."""
@@ -159,3 +177,11 @@ class AsyncModels:
     async def get(self, slug: str) -> ModelInfo | None:
         """Find a model by slug in the full catalogue, or ``None`` if not available."""
         return _find(await self.list_all(), slug)
+
+    async def cached_list(self) -> builtins.list[ModelInfo]:
+        """Every model of the account, from the client's model cache. See :meth:`Models.cached_list`."""
+        return builtins.list((await acatalogue(self._client)).model_infos().values())
+
+    async def cached_get(self, slug: str) -> ModelInfo | None:
+        """A model by slug from the client's model cache, or ``None``. See :meth:`Models.cached_get`."""
+        return (await acatalogue(self._client, slug)).model_infos().get(slug)

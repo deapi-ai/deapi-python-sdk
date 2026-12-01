@@ -85,10 +85,7 @@ class TestVideoGenerate:
         respx.post(f"{TEST_BASE_URL}/api/v2/videos/generations/price").mock(
             return_value=httpx.Response(200, json=PRICE_RESPONSE)
         )
-        price = client.video.generate_price(
-            prompt="test", model="ltx", width=512, height=512,
-            steps=1, seed=1, frames=60, fps=24,
-        )
+        price = client.video.generate_price(model="ltx", width=512, height=512, steps=1, frames=60, fps=24)
         assert price.price == 0.50
 
 
@@ -367,10 +364,7 @@ class TestAsyncVideo:
         respx.post(f"{TEST_BASE_URL}/api/v2/videos/generations/price").mock(
             return_value=httpx.Response(200, json=PRICE_RESPONSE)
         )
-        price = await async_client.video.generate_price(
-            prompt="test", model="ltx", width=512, height=512,
-            steps=1, seed=1, frames=60, fps=24,
-        )
+        price = await async_client.video.generate_price(model="ltx", width=512, height=512, steps=1, frames=60, fps=24)
         assert price.price == 0.50
 
     @respx.mock

@@ -78,6 +78,5 @@ dmypy.json
 # Ruff
 .ruff_cache/
 
-# Claude Code local settings
+# Claude Code local settings (CLAUDE.md is shared and committed)
 .claude/
-CLAUDE.md

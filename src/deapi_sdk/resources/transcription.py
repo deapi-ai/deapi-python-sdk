@@ -14,11 +14,18 @@ from deapi_sdk.types.transcription import SyncTranscriptionResult
 
 # The model used by ``transcribe_sync()`` unless another is passed.
 SYNC_TRANSCRIPTION_MODEL = "FluidSpeechPro"
-# Appended to a 422 on ``source_file``; the API message itself states the current limit.
+# Appended to a 422 on the audio (``source_file``, or ``duration_seconds`` on a quote); the API
+# message itself states the current limit. The wording differs between endpoints, so the field
+# is matched, never the text.
 _SYNC_LIMIT_HINT = (
     "Fast transcription is for short audio clips; "
     "for longer audio use the regular transcription, client.transcription.create()."
 )
+_SYNC_PRICE_LIMIT_HINT = (
+    "Fast transcription is for short audio clips; "
+    "for longer audio quote the regular transcription, client.transcription.create_price()."
+)
+_LIMITED_FIELDS = ("source_file", "duration_seconds")
 
 
 def _transcription_fields(
@@ -32,11 +39,12 @@ def _transcription_fields(
 ) -> dict[str, Any]:
     """Fields shared by the job and price payloads (None values dropped).
 
-    ``ts_level`` and ``diarize`` only mean something with timestamps on (the API
-    drops ``ts_level`` silently without them), so asking for either turns
-    ``include_ts`` on unless the caller set it explicitly.
+    ``ts_level`` and ``diarize`` only mean something with timestamps on: the API
+    turns timestamps on for ``diarize`` itself, and without them silently drops
+    ``ts_level`` back to segments and returns no timestamps. So asking for either
+    sends ``include_ts=True``, also over an explicit ``include_ts=False``.
     """
-    if include_ts is None and (ts_level or diarize):
+    if ts_level or diarize:
         include_ts = True
     return drop_none({
         "model": model,
@@ -124,7 +132,7 @@ def _build_sync(
     """Multipart ``post()`` arguments for the synchronous endpoint (always a file upload)."""
     if source_file is None:
         raise ValueError("'source_file' is required.")
-    if include_ts is None and ts_level:
+    if ts_level:  # a level means nothing without timestamps; asking for one turns them on
         include_ts = True
     fields = drop_none({"model": model, "include_ts": include_ts, "ts_level": ts_level})
     return {"data": _form(fields), "files": [("source_file", normalize_file(source_file, "source_file"))]}
@@ -138,8 +146,9 @@ def _build_sync_price(
 ) -> dict[str, Any]:
     """Multipart ``post()`` arguments for the synchronous price endpoint.
 
-    The endpoint expects ``multipart/form-data``, so a duration-only quote sends its text fields
-    as ``(None, value)`` parts in ``files=`` (httpx would otherwise form-encode them).
+    The endpoint takes ``multipart/form-data``, ``application/x-www-form-urlencoded`` or JSON (a
+    file needs multipart). The SDK sends multipart either way, so a duration-only quote sends its
+    text fields as ``(None, value)`` parts in ``files=`` (httpx would otherwise form-encode them).
     """
     if source_file is not None and duration_seconds is not None:
         raise ValueError("Provide either 'source_file' or 'duration_seconds', not both.")
@@ -153,20 +162,25 @@ def _build_sync_price(
     return {"files": parts}
 
 
-def _raise_sync_error(exc: NotFoundError | ValidationError) -> None:
+def _raise_sync_error(exc: NotFoundError | ValidationError, hint: str = _SYNC_LIMIT_HINT) -> None:
     """Re-raise a synchronous-transcription error in its more useful form; otherwise return.
 
-    A 404 or a 422 on ``model`` becomes ``SyncTranscriptionUnavailableError``. A 422 on
-    ``source_file`` (audio too long, file too large or unreadable) stays a ``ValidationError``:
-    the API message (which states the current limit) is kept and followed by a pointer to
-    ``create()`` for longer audio; ``errors`` and ``body`` are unchanged.
+    A 404 or a 422 on ``model`` becomes ``SyncTranscriptionUnavailableError``. A 422 on the audio
+    (``source_file``: too long, too large or unreadable; ``duration_seconds`` on a quote: too long)
+    stays a ``ValidationError``: the API message (which states the current limit) is kept and
+    followed by ``hint``, a pointer to the regular transcription for longer audio; ``errors`` and
+    ``body`` are unchanged.
     """
     unavailable = sync_transcription_unavailable(exc)
     if unavailable is not None:
         raise unavailable from exc
-    if type(exc) is ValidationError and "source_file" in exc.errors and "create()" not in exc.message:
+    if (
+        type(exc) is ValidationError
+        and any(field in exc.errors for field in _LIMITED_FIELDS)
+        and hint not in exc.message
+    ):
         raise ValidationError(
-            f"{exc.message} {_SYNC_LIMIT_HINT}",
+            f"{exc.message} {hint}",
             status_code=exc.status_code, body=exc.body, code=exc.code, errors=exc.errors,
         ) from exc
 
@@ -228,14 +242,14 @@ class Transcription:
 
         Args:
             model: Model slug, e.g. ``WhisperLargeV3Ct2``.
-            include_ts: Return timestamps. Implied when ``ts_level`` or ``diarize`` is set.
+            include_ts: Return timestamps. Sent as True whenever ``ts_level`` or ``diarize`` is set.
             ts_level: ``segment``, ``word`` or ``char``; only levels the model lists
                 under ``info.limits.timestamp_levels`` are accepted.
             diarize: Label speakers (models with ``supports_diarization``); implies timestamps.
             lang: ISO language code; unset or ``auto`` = detect.
             include_metadata: Return source info as ``metadata`` on the job status. Only URL sources have
                 any (a file upload returns null and is never charged for the flag).
-            webhook_secret: 32-255 char key to sign webhooks with; requires ``webhook_url``.
+            webhook_secret: Key to sign webhooks with; requires ``webhook_url``.
         """
         kwargs = _build_create(
             source_url=source_url, source_file=source_file, model=model, include_ts=include_ts,
@@ -291,18 +305,19 @@ class Transcription:
         them is rejected with a ``ValidationError`` on ``source_file`` that states the limit. The
         language is detected and returned.
 
-        Synchronous transcription is in limited availability; accounts without access get a 404
-        or a 422 on ``model``, raised as ``SyncTranscriptionUnavailableError``.
+        A 404 or a 422 on ``model`` means synchronous transcription is not available for the
+        request; it is raised as ``SyncTranscriptionUnavailableError``.
 
         Args:
             source_file: A short audio clip (``Path``, ``bytes`` or a binary file object): mp3, wav,
                 ogg, flac, aac, m4a/mp4 or webm.
             model: Synchronous transcription model.
-            include_ts: Return timed ``segments``. Implied when ``ts_level`` is set.
+            include_ts: Return timed ``segments``. Sent as True whenever ``ts_level`` is set.
             ts_level: ``segment`` (the default with timestamps) or ``word`` (segments with ``words``).
 
         Raises:
-            SyncTranscriptionUnavailableError: The account cannot use synchronous transcription.
+            SyncTranscriptionUnavailableError: Synchronous transcription is not available for this
+                request (a 404, or a 422 on ``model``).
             ValidationError: Bad file (too long, too large, unsupported type) or other bad input;
                 a ``source_file`` error also points to ``create()``.
             InsufficientBalanceError: Not enough credit.
@@ -325,14 +340,17 @@ class Transcription:
         """Price of fast transcription for short audio clips (``transcribe_sync()``).
 
         Quotes from the file or from ``duration_seconds`` (not both); billed per second of audio.
-        For longer audio quote the regular transcription with ``create_price()``. Raises
-        ``SyncTranscriptionUnavailableError`` like ``transcribe_sync()``.
+        The endpoint takes multipart, urlencoded or JSON bodies; the SDK sends multipart (a file
+        needs it). For longer audio quote the regular transcription with ``create_price()``. Raises
+        ``SyncTranscriptionUnavailableError`` like ``transcribe_sync()``. Audio over the API's
+        limits (a ``source_file`` or a ``duration_seconds`` that is too long) is a
+        ``ValidationError`` with the API's message, followed by a pointer to ``create_price()``.
         """
         kwargs = _build_sync_price(model=model, source_file=source_file, duration_seconds=duration_seconds)
         try:
             resp = self._client.post(self._client._resolve_endpoint("transcribe_sync_price"), **kwargs)
         except (NotFoundError, ValidationError) as exc:
-            _raise_sync_error(exc)
+            _raise_sync_error(exc, _SYNC_PRICE_LIMIT_HINT)
             raise
         return PriceResult.model_validate(resp.get("data", resp))
 
@@ -348,6 +366,8 @@ class Transcription:
         Uses the inline ``result`` when present, otherwise downloads ``result_url``.
         The download is a plain GET that carries **no** Authorization header (result
         URLs are storage URLs; the API key must not leak to them).
+        A server must not pass a URL it got from an untrusted source: the download uses a plain HTTP
+        client that follows redirects and honours proxy environment variables.
 
         Args:
             result: ``job.wait()`` / ``job.status()`` result.
@@ -447,7 +467,7 @@ class AsyncTranscription:
         try:
             resp = await self._client.post(self._client._resolve_endpoint("transcribe_sync_price"), **kwargs)
         except (NotFoundError, ValidationError) as exc:
-            _raise_sync_error(exc)
+            _raise_sync_error(exc, _SYNC_PRICE_LIMIT_HINT)
             raise
         return PriceResult.model_validate(resp.get("data", resp))
 
@@ -461,6 +481,8 @@ class AsyncTranscription:
         """Turn a finished job's result into a ``Transcript``.
 
         See ``Transcription.get_transcript``; the download sends no Authorization header.
+        A server must not pass a URL it got from an untrusted source: the download uses a plain HTTP
+        client that follows redirects and honours proxy environment variables.
         """
         inline, url = _pick_result_source(result, alt_format)
         if inline is None:

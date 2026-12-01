@@ -103,8 +103,44 @@ class TestImages:
         with _client() as c:
             c.images.transform(prompt="x", model="Flux1schnell", image=PNG)
         text = _form(route)
-        for name, value in (("width", "768"), ("height", "768"), ("steps", "4"), ("seed", "-1")):
+        for name, value in (("steps", "4"), ("seed", "-1")):
             assert f'name="{name}"\r\n\r\n{value}\r\n' in text
+
+    @respx.mock
+    def test_edit_keeps_source_size(self) -> None:
+        # Without width/height the API keeps the source image's size; the card's output size
+        # (a text-to-image default) would rescale the result.
+        _models()
+        job = _post("images/edits")
+        price = _post("images/edits/price", PRICE)
+        with _client() as c:
+            c.images.transform(prompt="x", model="Flux1schnell", image=PNG)
+            c.images.transform(prompt="x", model="Flux1schnell", images=[PNG, PNG])
+            c.images.transform_price(prompt="x", model="Flux1schnell", image=PNG)
+        for route in (job, price):
+            text = _form(route)
+            assert 'name="width"' not in text and 'name="height"' not in text
+            assert 'name="steps"\r\n\r\n4\r\n' in text
+
+    @respx.mock
+    def test_edit_pinned_size_is_not_filled(self) -> None:
+        pinned = {"slug": "Pinned", "info": {"defaults": {"steps": 4}, "limits": {
+            "min_width": 1024, "max_width": 1024, "min_height": 1024, "max_height": 1024}}}
+        _models(([pinned],))
+        route = _post("images/edits")
+        with _client() as c:
+            c.images.transform(prompt="x", model="Pinned", image=PNG)
+        text = _form(route)
+        assert 'name="width"' not in text and 'name="height"' not in text
+
+    @respx.mock
+    def test_edit_explicit_size_is_sent(self) -> None:
+        _models()
+        route = _post("images/edits")
+        with _client() as c:
+            c.images.transform(prompt="x", model="Flux1schnell", image=PNG, width=512, height=384)
+        text = _form(route)
+        assert 'name="width"\r\n\r\n512\r\n' in text and 'name="height"\r\n\r\n384\r\n' in text
 
     @respx.mock
     def test_transform_price_json_without_image(self) -> None:
@@ -112,7 +148,97 @@ class TestImages:
         route = _post("images/edits/price", PRICE)
         with _client() as c:
             c.images.transform_price(prompt="x", model="Flux1schnell")
-        assert _json(route)["seed"] == -1 and _json(route)["width"] == 768
+        body = _json(route)
+        assert body["seed"] == -1 and body["steps"] == 4
+        assert "width" not in body and "height" not in body
+
+    @respx.mock
+    async def test_async_edit_keeps_source_size(self) -> None:
+        _models()
+        job = _post("images/edits")
+        price = _post("images/edits/price", PRICE)
+        async with AsyncDeapiClient(api_key=KEY, base_url=BASE, api_version="v2") as c:
+            await c.images.transform(prompt="x", model="Flux1schnell", image=PNG)
+            await c.images.transform_price(prompt="x", model="Flux1schnell")
+        assert 'name="width"' not in _form(job) and 'name="steps"\r\n\r\n4\r\n' in _form(job)
+        assert "width" not in _json(price) and _json(price)["steps"] == 4
+
+
+KOKORO = {
+    "slug": "Kokoro",
+    "info": {
+        "defaults": {"lang": "en-us", "speed": 1, "voice": "af_alloy", "format": "mp3", "sample_rate": 24000},
+        "features": {"supports_custom_voice": True, "supports_voice_clone": False, "supports_voice_design": False},
+    },
+    "languages": [
+        {"name": "English (US)", "slug": "en-us", "voices": [
+            {"name": "Alloy", "slug": "af_alloy"}, {"name": "Aoede", "slug": "af_aoede"}]},
+        {"name": "English (GB)", "slug": "en-gb", "voices": [{"name": "Alice", "slug": "bf_alice"}]},
+        {"name": "French", "slug": "fr-fr", "voices": [{"name": "Siwis", "slug": "ff_siwis"}]},
+        {"name": "Silent", "slug": "xx", "voices": []},
+    ],
+}
+
+
+class TestTtsVoiceForLanguage:
+    @respx.mock
+    @pytest.mark.parametrize(
+        ("lang", "voice"),
+        [(None, "af_alloy"), ("en-us", "af_alloy"), ("fr-fr", "ff_siwis"), ("en-gb", "bf_alice")],
+    )
+    def test_voice_belongs_to_language(self, lang: str | None, voice: str) -> None:
+        _models(([KOKORO],))
+        gen = _post("audio/speech")
+        price = _post("audio/speech/price", PRICE)
+        with _client() as c:
+            c.audio.synthesize(text="Bonjour", model="Kokoro", lang=lang)
+            c.audio.synthesize_price(text="Bonjour", model="Kokoro", lang=lang)
+        for route in (gen, price):
+            assert _json(route)["voice"] == voice
+            assert _json(route)["lang"] == (lang or "en-us")
+
+    @respx.mock
+    def test_explicit_voice_wins(self) -> None:
+        _models(([KOKORO],))
+        gen = _post("audio/speech")
+        with _client() as c:
+            c.audio.synthesize(text="Bonjour", model="Kokoro", lang="fr-fr", voice="af_aoede")
+        assert _json(gen)["voice"] == "af_aoede"
+
+    @respx.mock
+    @pytest.mark.parametrize("lang", ["xx", "de-de"])
+    def test_language_without_voices_or_unknown_sends_none(self, lang: str) -> None:
+        # Sending the card's English voice would be refused anyway; the API names the real problem.
+        _models(([KOKORO],))
+        gen = _post("audio/speech")
+        with _client() as c:
+            c.audio.synthesize(text="Hallo", model="Kokoro", lang=lang)
+        assert "voice" not in _json(gen)
+
+    @respx.mock
+    def test_model_without_language_list_keeps_card_voice(self) -> None:
+        _models()
+        gen = _post("audio/speech")
+        with _client() as c:
+            c.audio.synthesize(text="hola", model="Chatterbox", lang="es")
+        assert _json(gen)["voice"] == "default"
+
+    @respx.mock
+    def test_multipart_voice_for_language(self) -> None:
+        clone = {**KOKORO, "slug": "KokoroRef"}
+        _models(([clone],))
+        gen = _post("audio/speech")
+        with _client() as c:
+            c.audio.synthesize(text="Bonjour", model="KokoroRef", lang="fr-fr", ref_audio=b"wav", ref_text="x")
+        assert 'name="voice"\r\n\r\nff_siwis\r\n' in _form(gen)
+
+    @respx.mock
+    async def test_async_voice_for_language(self) -> None:
+        _models(([KOKORO],))
+        gen = _post("audio/speech")
+        async with AsyncDeapiClient(api_key=KEY, base_url=BASE, api_version="v2") as c:
+            await c.audio.synthesize(text="Bonjour", model="Kokoro", lang="fr-fr")
+        assert _json(gen)["voice"] == "ff_siwis"
 
 
 class TestVideoAudio:
@@ -123,7 +249,7 @@ class TestVideoAudio:
         price = _post("videos/generations/price", PRICE)
         with _client() as c:
             c.video.generate(prompt="p", model="Ltx")
-            c.video.generate_price(prompt="p", model="Ltx")
+            c.video.generate_price(model="Ltx")
         assert _json(gen) == {"prompt": "p", "model": "Ltx", "width": 512, "height": 512,
                               "frames": 97, "fps": 24, "steps": 20, "seed": -1}
         assert "seed" not in _json(price) and _json(price)["fps"] == 24
@@ -206,6 +332,65 @@ class TestVideoAudio:
             c.audio.compose(caption="c", model="AceRange", duration=30)
         body = _json(gen)
         assert "inference_steps" not in body and body["guidance_scale"] == 1
+
+
+VSR_RANGE = {"slug": "FlashVSR_Tiny", "info": {"limits": {"min_scale": 2, "max_scale": 4, "max_width": 1344}}}
+VSR_FIXED = {"slug": "RealESRGAN_Vid_x4", "info": {"limits": {"min_scale": None, "max_scale": None}}}
+VSR_DEFAULT = {"slug": "VsrDefault", "info": {"defaults": {"scale": 3}, "limits": {"min_scale": 2, "max_scale": 4}}}
+VSR_MAX_ONLY = {"slug": "VsrMaxOnly", "info": {"limits": {"max_scale": 4}}}
+
+
+class TestVideoUpscaleScale:
+    """A ranged model requires ``scale``; a fixed-factor model refuses it (the API's rules)."""
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        ("model", "scale"),
+        [("FlashVSR_Tiny", "2"), ("VsrDefault", "3"), ("VsrMaxOnly", "4"), ("RealESRGAN_Vid_x4", None)],
+    )
+    def test_job_and_quote_get_the_same_scale(self, model: str, scale: str | None) -> None:
+        _models(([VSR_RANGE, VSR_FIXED, VSR_DEFAULT, VSR_MAX_ONLY],))
+        job = _post("videos/upscales")
+        quote = _post("videos/upscales/price", PRICE)
+        with _client() as c:
+            c.video.upscale(video=b"mp4", model=model)
+            c.video.upscale_price(model=model, video=b"mp4")
+            for route in (job, quote):
+                text = _form(route)
+                if scale is None:
+                    assert 'name="scale"' not in text
+                else:
+                    assert f'name="scale"\r\n\r\n{scale}\r\n' in text
+            c.video.upscale_price(model=model, width=640, height=360, duration=4)
+        assert _json(quote).get("scale") == (int(scale) if scale else None)
+
+    @respx.mock
+    def test_explicit_scale_wins(self) -> None:
+        _models(([VSR_RANGE],))
+        job = _post("videos/upscales")
+        with _client() as c:
+            c.video.upscale(video=b"mp4", model="FlashVSR_Tiny", scale=4)
+        assert 'name="scale"\r\n\r\n4\r\n' in _form(job)
+
+    @respx.mock
+    async def test_async(self) -> None:
+        _models(([VSR_RANGE],))
+        job = _post("videos/upscales")
+        quote = _post("videos/upscales/price", PRICE)
+        async with AsyncDeapiClient(api_key=KEY, base_url=BASE, api_version="v2") as c:
+            await c.video.upscale(video=b"mp4", model="FlashVSR_Tiny")
+            await c.video.upscale_price(model="FlashVSR_Tiny", width=640, height=360, duration=4)
+        assert 'name="scale"\r\n\r\n2\r\n' in _form(job)
+        assert _json(quote)["scale"] == 2
+
+    def test_range_low_only_for_scale(self) -> None:
+        # Other keys still need a default or a pinned range (no value is derived from a range).
+        from deapi_sdk import ModelCardCache
+
+        cache = ModelCardCache()._entry("k")
+        cache.record_success({"M": {"slug": "M", "info": {"limits": {
+            "min_steps": 1, "max_steps": 8, "min_scale": 2, "max_scale": 4}}}})
+        assert cache.values("M", ("steps", "scale")) == {"scale": 2}
 
 
 class TestFallbacksAndOptOut:
@@ -336,7 +521,7 @@ class TestAsyncParity:
             await c.images.transform(prompt="x", model="Flux1schnell", image=PNG)
             await c.audio.synthesize(text="hi", model="Chatterbox")
         assert _json(gen)["seed"] == -1 and _json(gen)["steps"] == 4
-        assert 'name="width"\r\n\r\n768\r\n' in _form(edits)
+        assert 'name="steps"\r\n\r\n4\r\n' in _form(edits) and 'name="width"' not in _form(edits)
         assert _json(speech)["lang"] == "en"
         assert models.call_count == 2
 

@@ -157,7 +157,7 @@ class TestJobResultFields:
         from deapi_sdk.types.common import JobResult
 
         r = JobResult.model_validate({"status": "pending"})
-        assert r.progress == 0.0 and r.error_code is None and r.prompt_boost is None
+        assert r.progress is None and r.error_code is None and r.prompt_boost is None
 
     def test_price_and_balance_extra(self) -> None:
         from deapi_sdk.types.common import Balance, PriceResult
@@ -204,3 +204,47 @@ class TestResume:
         with pytest.raises(JobTimeoutError) as ei:
             await job.wait(poll_interval=0.01, max_wait=0.05)
         assert ei.value.request_id == "job-9"
+
+
+class TestJobStatusValues:
+    """The API's statuses are pending, processing, done and error (its published enum)."""
+
+    @pytest.mark.parametrize("value", ["pending", "processing", "done", "error"])
+    def test_api_values(self, value: str) -> None:
+        from deapi_sdk.types.common import JobResult
+
+        status = JobResult.model_validate({"status": value}).status
+        assert status == JobStatus(value) and isinstance(status, JobStatus)
+
+    @pytest.mark.parametrize("value", ["failed", "FAILED", " Failed "])
+    def test_failed_reads_as_error(self, value: str) -> None:
+        from deapi_sdk.types.common import JobResult
+
+        assert JobResult.model_validate({"status": value}).status is JobStatus.ERROR
+
+    def test_unknown_status_is_kept_not_raised(self) -> None:
+        from deapi_sdk.types.common import JobResult
+
+        r = JobResult.model_validate({"status": "queued_somewhere_new"})
+        assert r.status == "queued_somewhere_new" and not isinstance(r.status, JobStatus)
+
+    @respx.mock
+    def test_wait_ends_on_failed(self) -> None:
+        respx.get(f"{STATUS_URL}/job-9").mock(return_value=httpx.Response(
+            200, json={"data": {"status": "failed", "error_code": "WORKER_ERROR"}}))
+        with DeapiClient(api_key=TEST_API_KEY, base_url=TEST_BASE_URL) as client:
+            result = client.jobs.get("job-9").wait(poll_interval=0.01, max_wait=1)
+        assert result.status is JobStatus.ERROR and result.error_code == "WORKER_ERROR"
+
+    @respx.mock
+    def test_unknown_status_keeps_waiting(self) -> None:
+        respx.get(f"{STATUS_URL}/job-9").mock(return_value=httpx.Response(200, json={"data": {"status": "paused"}}))
+        with DeapiClient(api_key=TEST_API_KEY, base_url=TEST_BASE_URL) as client, pytest.raises(JobTimeoutError):
+            client.jobs.get("job-9").wait(poll_interval=0.01, max_wait=0.05)
+
+    @pytest.mark.parametrize(("payload", "expected"), [({}, None), ({"progress": None}, None),
+                                                      ({"progress": 0.0}, 0.0), ({"progress": 45.5}, 45.5)])
+    def test_progress_absent_is_none(self, payload: dict, expected: float | None) -> None:
+        from deapi_sdk.types.common import JobResult
+
+        assert JobResult.model_validate({"status": "processing", **payload}).progress == expected

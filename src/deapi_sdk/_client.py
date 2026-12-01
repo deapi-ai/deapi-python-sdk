@@ -7,9 +7,11 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import IO, Any, TypeAlias
+from urllib.parse import unquote
 
 import httpx
 
+from deapi_sdk._cards import ModelCardCache, _CardCache
 from deapi_sdk._config import ClientConfig
 from deapi_sdk._constants import ENDPOINTS
 from deapi_sdk._exceptions import (
@@ -30,6 +32,7 @@ from deapi_sdk._exceptions import (
     RateLimitError,
     ServerError,
     ValidationError,
+    clip_message,
 )
 
 # Multipart file parts accepted by the low-level ``request()`` / ``post()``, mirroring what httpx
@@ -46,11 +49,83 @@ FilePart: TypeAlias = (
 RequestFiles: TypeAlias = Mapping[str, FilePart] | Sequence[tuple[str, FilePart]]
 
 
+# HTTP methods ``client.request()`` sends.
+ALLOWED_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
+
+
+def check_method(method: str) -> str:
+    """``method`` upper-cased; a ``ValueError`` unless it is one of :data:`ALLOWED_METHODS`."""
+    if not isinstance(method, str) or method.strip().upper() not in ALLOWED_METHODS:
+        raise ValueError(f"method must be one of {', '.join(sorted(ALLOWED_METHODS))}, not {method!r}")
+    return method.strip().upper()
+
+
+def _has_control(text: str) -> bool:
+    return any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text)
+
+
+def check_request_files(files: Any) -> None:
+    """Check the multipart parts given to ``client.request(files=...)`` before they are sent.
+
+    A part's content type and extra headers become header lines of the part, so they must be
+    strings without line breaks or other control characters (header names also without ``:``);
+    otherwise ``ValueError`` (``TypeError`` for a value of the wrong type). Filenames and field
+    names need no check: httpx escapes them.
+    """
+    if files is None:
+        return
+    items = files.items() if isinstance(files, Mapping) else files
+    for item in items:
+        if not (isinstance(item, tuple) and len(item) == 2):
+            raise TypeError("files must be a mapping, or a sequence of (field, part) pairs")
+        field, part = item
+        if not isinstance(part, tuple):
+            continue
+        if len(part) >= 3 and part[2] is not None:
+            if not isinstance(part[2], str):
+                raise TypeError(f"files[{field!r}]: the content type must be a str or None")
+            if _has_control(part[2]):
+                raise ValueError(f"files[{field!r}]: the content type must not contain control characters")
+        if len(part) >= 4 and part[3] is not None:
+            if not isinstance(part[3], Mapping):
+                raise TypeError(f"files[{field!r}]: the part headers must be a mapping")
+            for name, value in part[3].items():
+                if not (isinstance(name, str) and isinstance(value, str)):
+                    raise TypeError(f"files[{field!r}]: part header names and values must be str")
+                if _has_control(name) or ":" in name or _has_control(value):
+                    raise ValueError(f"files[{field!r}]: part header {name!r} has a control character or ':'")
+
+
+def _fully_decoded(path: str) -> str:
+    """``path`` percent-decoded until it no longer changes (bounded), for the safety checks only."""
+    for _ in range(8):
+        decoded = unquote(path)
+        if decoded == path:
+            return path
+        path = decoded
+    return path
+
+
 class BaseClient:
     """Shared logic for sync and async HTTP clients."""
 
-    def __init__(self, config: ClientConfig) -> None:
+    def __init__(
+        self,
+        config: ClientConfig,
+        *,
+        model_cache: ModelCardCache | None = None,
+        model_cache_key: str | None = None,
+    ) -> None:
         self._config = config
+        # Model catalogue for card defaults: a private one, or a cache shared by many clients
+        # where this client's catalogue is found under an HMAC of its key (see ModelCardCache).
+        self._model_cache = model_cache if model_cache is not None else ModelCardCache(max_entries=1, max_unconfirmed=1)
+        self._model_cache_key = self._model_cache._key_for(config.api_key, config.base_url, model_cache_key)
+
+    @property
+    def _card_cache(self) -> _CardCache:
+        """This client's catalogue in its model cache."""
+        return self._model_cache._entry(self._model_cache_key)
 
     def _resolve_endpoint(self, operation: str) -> str:
         """Resolve an operation name to a full URL."""
@@ -58,6 +133,35 @@ class BaseClient:
         if path is None:
             raise DeapiError(f"Unknown API operation '{operation}'")
         return f"{self._config.base_url}{self._config.api_prefix}/{path}"
+
+    def _resolve_path(self, path: str) -> str:
+        """Full URL of an API path relative to the version prefix, e.g. ``images/generations``.
+
+        Only a relative path is accepted, so a request can never be pointed at another host (the
+        API key travels with it) or outside the API prefix: an absolute or scheme-relative URL, a
+        ``.`` / ``..`` segment (also as ``..;x``), a backslash, a control character, a query or a
+        fragment is a ``ValueError``. The checks run on the path as given and on its fully
+        percent-decoded form, so ``%2e%2e`` or ``%2f`` cannot stand in for them. Pass query
+        parameters as ``params``.
+        """
+        if not isinstance(path, str):
+            raise TypeError(f"path must be a str, not {type(path).__name__}")
+        cleaned = path.strip().lstrip("/")
+        if not cleaned:
+            raise ValueError("path is empty")
+        decoded = _fully_decoded(cleaned)
+        for form in (cleaned, decoded):
+            if "?" in form or "#" in form:
+                raise ValueError(f"path must not contain a query or fragment (use params=): {path!r}")
+            if "://" in form or form.startswith("/") or "\\" in form:
+                raise ValueError(f"path must be relative to the API prefix, not a URL: {path!r}")
+            if _has_control(form):
+                raise ValueError(f"path must not contain control characters: {path!r}")
+            if any(segment.split(";", 1)[0] in (".", "..") for segment in form.split("/")):
+                raise ValueError(f"path must not contain '.' or '..' segments: {path!r}")
+        if path.strip().startswith("//"):
+            raise ValueError(f"path must be relative to the API prefix, not a URL: {path!r}")
+        return f"{self._config.base_url}{self._config.api_prefix}/{cleaned}"
 
     def _resolve_oai(self, path: str) -> str:
         """Full URL of a path on the OpenAI-compatible API (``oai_base_url``), e.g. ``chat/completions``."""
@@ -121,6 +225,7 @@ class BaseClient:
             message = body.get("error")
         if not isinstance(message, str) or not message:
             message = response.text or f"HTTP {status}"
+        message = clip_message(message)  # a non-JSON body (an HTML error page) can be large
 
         raw_code = source.get("code")
         code = raw_code if isinstance(raw_code, str) and raw_code else None
@@ -220,7 +325,9 @@ class BaseClient:
         err._never_sent = isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))  # type: ignore[attr-defined]
         return err
 
-    def _should_retry(self, exc: Exception, attempt: int, method: str = "GET") -> float | None:
+    def _should_retry(
+        self, exc: Exception, attempt: int, method: str = "GET", rate_limited: int = 0
+    ) -> float | None:
         """Determine if a request should be retried and return wait time in seconds.
 
         GET/HEAD/OPTIONS are retried on 429, 5xx and network errors. Other methods
@@ -228,18 +335,28 @@ class BaseClient:
         processing: 429, or a connection that was never established. Retrying anything
         else could resubmit (and double-charge) a job the server already accepted.
 
+        A 429 is retried after its Retry-After (at least 1 s) only when that is at most
+        ``max_retry_after``; a longer one is raised at once. ``rate_limited`` is how many
+        429s of this request were already retried: a POST/PATCH/DELETE gets at most
+        ``post_rate_limit_retries`` of them (when set).
+
         Returns None if no retry should happen.
         """
         if attempt >= self._config.max_retries:
             return None
 
-        if isinstance(exc, RateLimitError):
-            # Honour Retry-After, but never sleep longer than the configured cap:
-            # a long or day-bucket value (seconds or a far-future HTTP-date) must
-            # not park the request. The raw value stays on exc.retry_after.
-            return min(max(exc.retry_after, 1.0), self._config.max_retry_after)
-
         safe = method.upper() in ("GET", "HEAD", "OPTIONS")
+
+        if isinstance(exc, RateLimitError):
+            # A 429 was refused before processing, so resending cannot double-charge; the cost is
+            # the wait. Waiting less than the server asks would only earn another 429, so a
+            # Retry-After over the cap is raised now (its value stays on exc.retry_after).
+            limit = self._config.post_rate_limit_retries
+            if not safe and limit is not None and rate_limited >= limit:
+                return None
+            if exc.retry_after > self._config.max_retry_after:
+                return None
+            return min(max(exc.retry_after, 1.0), self._config.max_retry_after)
 
         if isinstance(exc, ServerError):
             return min(2.0 ** attempt, 8.0) if safe else None
@@ -265,8 +382,10 @@ class SyncHTTPClient(BaseClient):
         http_client: httpx.Client | None = None,
         *,
         owns_http_client: bool | None = None,
+        model_cache: ModelCardCache | None = None,
+        model_cache_key: str | None = None,
     ) -> None:
-        super().__init__(config)
+        super().__init__(config, model_cache=model_cache, model_cache_key=model_cache_key)
         self._headers = self._default_headers()
         if http_client is not None:
             self._http = http_client
@@ -293,8 +412,9 @@ class SyncHTTPClient(BaseClient):
         data: dict[str, Any] | None = None,
         files: RequestFiles | None = None,
         params: dict[str, Any] | None = None,
+        timeout: float | None = None,
     ) -> Any:
-        response = self._send(method, url, json=json, data=data, files=files, params=params)
+        response = self._send(method, url, json=json, data=data, files=files, params=params, timeout=timeout)
         return self._parse_success(response)
 
     def request_response(
@@ -345,6 +465,7 @@ class SyncHTTPClient(BaseClient):
         last_exc: Exception | None = None
         request_timeout: Any = httpx.USE_CLIENT_DEFAULT if timeout is None else timeout
         attempts = self._config.max_retries + 1 if retry else 1
+        rate_limited = 0  # 429s of this request already retried
 
         for attempt in range(attempts):
             try:
@@ -373,8 +494,9 @@ class SyncHTTPClient(BaseClient):
                 return response
             except (RateLimitError, ServerError, NetworkError) as exc:
                 last_exc = exc
-                wait = self._should_retry(exc, attempt, method) if retry else None
+                wait = self._should_retry(exc, attempt, method, rate_limited) if retry else None
                 if wait is not None:
+                    rate_limited += isinstance(exc, RateLimitError)
                     time.sleep(wait)
                     continue
                 raise
@@ -423,8 +545,10 @@ class AsyncHTTPClient(BaseClient):
         http_client: httpx.AsyncClient | None = None,
         *,
         owns_http_client: bool | None = None,
+        model_cache: ModelCardCache | None = None,
+        model_cache_key: str | None = None,
     ) -> None:
-        super().__init__(config)
+        super().__init__(config, model_cache=model_cache, model_cache_key=model_cache_key)
         self._headers = self._default_headers()
         if http_client is not None:
             self._http = http_client
@@ -451,8 +575,11 @@ class AsyncHTTPClient(BaseClient):
         data: dict[str, Any] | None = None,
         files: RequestFiles | None = None,
         params: dict[str, Any] | None = None,
+        timeout: float | None = None,
     ) -> Any:
-        response = await self._send(method, url, json=json, data=data, files=files, params=params)
+        response = await self._send(
+            method, url, json=json, data=data, files=files, params=params, timeout=timeout
+        )
         return self._parse_success(response)
 
     async def request_response(
@@ -503,6 +630,7 @@ class AsyncHTTPClient(BaseClient):
         last_exc: Exception | None = None
         request_timeout: Any = httpx.USE_CLIENT_DEFAULT if timeout is None else timeout
         attempts = self._config.max_retries + 1 if retry else 1
+        rate_limited = 0  # 429s of this request already retried
 
         for attempt in range(attempts):
             try:
@@ -531,8 +659,9 @@ class AsyncHTTPClient(BaseClient):
                 return response
             except (RateLimitError, ServerError, NetworkError) as exc:
                 last_exc = exc
-                wait = self._should_retry(exc, attempt, method) if retry else None
+                wait = self._should_retry(exc, attempt, method, rate_limited) if retry else None
                 if wait is not None:
+                    rate_limited += isinstance(exc, RateLimitError)
                     await asyncio.sleep(wait)
                     continue
                 raise

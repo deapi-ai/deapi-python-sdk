@@ -5,6 +5,7 @@ from datetime import date, datetime
 from typing import Any
 
 from deapi_sdk._client import AsyncHTTPClient, SyncHTTPClient
+from deapi_sdk._paths import path_segment
 from deapi_sdk.resources.account import page_params, parse_usage, unwrap, usage_params
 from deapi_sdk.types.account import UsageReport
 from deapi_sdk.types.keys import ApiKey, ApiKeyCreated, ApiKeysPage
@@ -57,7 +58,7 @@ class KeysResource:
         self._client = client
 
     def _key_url(self, key_id: int | str) -> str:
-        return f"{self._client._resolve_endpoint('keys')}/{key_id}"
+        return f"{self._client._resolve_endpoint('keys')}/{path_segment(key_id, 'key_id')}"
 
     def current(self) -> ApiKey:
         """The key sending the request (``GET /key``). Works with any key role."""
@@ -177,7 +178,7 @@ class AsyncKeysResource:
         self._client = client
 
     def _key_url(self, key_id: int | str) -> str:
-        return f"{self._client._resolve_endpoint('keys')}/{key_id}"
+        return f"{self._client._resolve_endpoint('keys')}/{path_segment(key_id, 'key_id')}"
 
     async def current(self) -> ApiKey:
         """The key sending the request (``GET /key``). Works with any key role."""

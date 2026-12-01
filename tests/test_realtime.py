@@ -39,7 +39,7 @@ AUTH_URL = f"{TEST_BASE_URL}/broadcasting/auth"
 WEBSOCKET_URL = f"{TEST_BASE_URL}/api/v2/websocket"
 DISCOVERED_ID = "00000000-0000-4000-8000-000000000000"
 DISCOVERED_CHANNEL = f"private-client.{DISCOVERED_ID}"
-DISCOVERED_AUTH_URL = "https://api.example.test/broadcasting/auth"
+DISCOVERED_AUTH_URL = f"{TEST_BASE_URL}/api/broadcasting/auth"  # same origin as the API, another path
 REST_URL = "https://rest.test/final.png"
 EVENT_URL = "https://event.test/stale.png"
 
@@ -1245,6 +1245,26 @@ class TestDiscoverySync:
             pass
         assert auth.bodies[0]["channel_name"] == DISCOVERED_CHANNEL
 
+    @pytest.mark.parametrize(
+        "endpoint",
+        [
+            "https://other.example.test/broadcasting/auth",  # another host
+            "http://test.deapi.ai/broadcasting/auth",  # plain http for an https API
+            "https://test.deapi.ai:8443/broadcasting/auth",  # another port
+            "https://user:pw@test.deapi.ai/broadcasting/auth",  # credentials in the URL
+        ],
+    )
+    def test_auth_endpoint_off_the_api_origin_is_ignored(
+        self, client: DeapiClient, server: FakePusherServer, api: respx.MockRouter, auth: AuthEndpoint, endpoint: str,
+    ) -> None:
+        # The channel authorization carries the API key: it only goes to the API's own origin.
+        body = websocket_body(server, auth_endpoint=endpoint)
+        api.get(WEBSOCKET_URL).mock(return_value=httpx.Response(200, json=body))
+        with client.realtime(connect_timeout=2):
+            pass
+        assert len(auth.bodies) == 1 and auth.bodies[0]["channel_name"] == DISCOVERED_CHANNEL
+        assert auth.headers[0]["authorization"] == f"Bearer {TEST_API_KEY}"
+
     def test_http_error_propagates_and_retry_works(
         self, client: DeapiClient, server: FakePusherServer, api: respx.MockRouter, discovered_auth: AuthEndpoint
     ) -> None:
@@ -1515,15 +1535,18 @@ class TestDiscoveryFallback:
         prod_client: DeapiClient,
         server: FakePusherServer,
         api: respx.MockRouter,
-        discovered_auth: AuthEndpoint,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         monkeypatch.setattr(protocol, "DEFAULT_WS_URL", "ws://127.0.0.1:9")
         monkeypatch.setattr(protocol, "DEFAULT_APP_KEY", "unused")
-        api.get(PROD_WEBSOCKET_URL).mock(return_value=httpx.Response(200, json=websocket_body(server)))
+        discovered_auth = AuthEndpoint()
+        api.post(f"{PROD_BASE_URL}/api/broadcasting/auth").mock(side_effect=discovered_auth)
+        body = websocket_body(server, auth_endpoint=f"{PROD_BASE_URL}/api/broadcasting/auth")
+        api.get(PROD_WEBSOCKET_URL).mock(return_value=httpx.Response(200, json=body))
         with prod_client.realtime(connect_timeout=2) as rt:
             assert rt.client_id == DISCOVERED_ID
         assert server.last_path == f"/app/{APP_KEY}"
+        assert len(discovered_auth.bodies) == 1  # the discovered endpoint, on the API's origin
 
     @pytest.mark.parametrize(
         ("status", "error"),
@@ -1562,3 +1585,23 @@ class TestDiscoveryFallback:
     ) -> None:
         with pytest.raises(RealtimeError, match="client_id"):
             await prod_async_client.realtime(connect_timeout=2).connect()
+
+
+class TestSameOrigin:
+    @pytest.mark.parametrize(
+        ("url", "base", "expected"),
+        [
+            ("https://api.example.test/broadcasting/auth", "https://api.example.test", True),
+            ("https://API.example.test:443/x", "https://api.example.test/", True),
+            ("http://localhost:8000/broadcasting/auth", "http://localhost:8000", True),
+            ("http://api.example.test/x", "https://api.example.test", False),
+            ("https://api.example.test/x", "http://api.example.test", False),
+            ("https://api.example.test:8443/x", "https://api.example.test", False),
+            ("https://other.example.test/x", "https://api.example.test", False),
+            ("https://u:p@api.example.test/x", "https://api.example.test", False),
+            ("ftp://api.example.test/x", "https://api.example.test", False),
+            ("https://api.example.test:notaport/x", "https://api.example.test", False),
+        ],
+    )
+    def test_same_origin(self, url: str, base: str, expected: bool) -> None:
+        assert session_module.same_origin(url, base) is expected

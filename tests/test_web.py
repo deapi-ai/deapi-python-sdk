@@ -57,6 +57,13 @@ CONTENTS_RESPONSE = {
 
 class TestSearch:
     @respx.mock
+    def test_response_without_request_id_or_cost_parses(self, client: DeapiClient) -> None:
+        respx.post(SEARCH_URL).mock(return_value=httpx.Response(200, json={"results": [{"url": "https://example.com"}]}))
+        results = client.web.search(query="q")
+        assert results.request_id is None and results.cost is None
+        assert results.results[0].url == "https://example.com"
+
+    @respx.mock
     def test_search_minimal(self, client: DeapiClient) -> None:
         route = respx.post(SEARCH_URL).mock(return_value=httpx.Response(200, json=SEARCH_RESPONSE))
 

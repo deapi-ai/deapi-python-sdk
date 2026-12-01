@@ -110,11 +110,9 @@ print(f"Video URL: {result.result_url}")
 # --- Price calculation ---
 
 price = client.video.generate_price(
-    prompt="a rocket launching",
     model="Ltx2_5_22B_Dist_INT8",
     width=768,
     height=512,
-    seed=42,
     frames=120,
     fps=24,
 )

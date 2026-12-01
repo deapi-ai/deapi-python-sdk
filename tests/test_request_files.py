@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 
 import httpx
+import pytest
 import respx
 
 from deapi_sdk import AsyncDeapiClient, DeapiClient
@@ -48,13 +49,12 @@ class TestRequestFilesShapes:
         assert route.call_count == 4
 
     @respx.mock
-    def test_rate_limited_resend_sends_the_whole_file_again(self) -> None:
+    def test_rate_limited_resend_sends_the_whole_file_again(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("deapi_sdk._client.time.sleep", lambda seconds: None)
         route = respx.post(URL).mock(
             side_effect=[httpx.Response(429, headers={"Retry-After": "1"}, json={"message": "slow down"}), OK]
         )
-        with DeapiClient(
-            api_key=TEST_API_KEY, base_url=TEST_BASE_URL, fill_model_defaults=False, max_retry_after=0.01
-        ) as client:
+        with DeapiClient(api_key=TEST_API_KEY, base_url=TEST_BASE_URL, fill_model_defaults=False) as client:
             files: RequestFiles = {"image": ("a.png", io.BytesIO(b"PNGDATA-RETRY"), "image/png")}
             client._http_client.post(URL, data={"model": "m"}, files=files)
         assert route.call_count == 2

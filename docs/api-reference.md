@@ -48,11 +48,20 @@ client = DeapiClient(
     max_retries: int | None = None,        # Retry attempts (default 3), see "Retry policy"
     api_version: str | None = None,        # Falls back to DEAPI_API_VERSION (only "v2" is accepted, default)
     fill_model_defaults: bool | None = None,  # Falls back to DEAPI_FILL_MODEL_DEFAULTS (default on)
-    max_retry_after: float | None = None,  # Cap on a 429 Retry-After sleep in seconds (default 60.0)
+    max_retry_after: float | None = None,  # Longest 429 Retry-After waited out, in seconds (default 60.0);
+                                           # a longer one raises RateLimitError at once
+    post_rate_limit_retries: int | None = None,  # Retries of a POST/PATCH/DELETE refused with 429
+                                           # (default: max_retries; 0 = raise the first 429)
     http_client: httpx.Client | None = None,  # Share one httpx client (connection pool) across SDK clients
     owns_http_client: bool | None = None,  # Close the injected http_client on close() (default: no)
+    model_cache: ModelCardCache | None = None,  # Model catalogue cache shared by many clients
+                                           # (default: one per client), see "Model-card defaults"
+    model_cache_key: str | None = None,    # Catalogue key in a shared model_cache (default: the API key)
 )
 ```
+
+`api_key` falls back to `DEAPI_API_KEY` only when it is omitted (`None`): an explicit empty key is
+a `ValueError`, so a server building a client per user never sends its own key instead.
 
 API keys look like `sk-dp-<id>-<secret>`; older `<id>|<secret>` keys keep working. Keys have a
 role: ADMIN keys can use every endpoint, API keys get 403 `insufficient_permissions` on balance,
@@ -62,6 +71,7 @@ account and key-management endpoints.
 |--------|---------|-------------|
 | `client.balance()` | `Balance` | Account balance (ADMIN key) |
 | `client.websocket_config()` | `WebSocketConfig` | Realtime WebSocket parameters of the account (`GET /websocket`, any key) |
+| `client.request(method, path, ...)` | `Any` | Raw request to any endpoint, see [Raw requests](#raw-requests) |
 | `client.close()` | `None` | Close the HTTP connection |
 
 **Resources:** `images`, `audio`, `video`, `transcription`, `chat`, `web`, `embeddings`, `ocr`, `prompts`,
@@ -83,28 +93,108 @@ async with AsyncDeapiClient() as client:
     balance = await client.balance()
 ```
 
+### Raw requests
+
+```python
+client.request(
+    method: str,                           # GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS (case-insensitive)
+    path: str,                             # relative to /api/v2/, e.g. "images/generations", "jobs/<id>"
+    *,
+    json: dict[str, Any] | None = None,    # JSON body
+    data: dict[str, Any] | None = None,    # form fields (multipart with files=)
+    files: RequestFiles | None = None,     # deapi_sdk.RequestFiles: {field: part} or [(field, part), ...]; part = content or
+                                           # (filename, content[, mime type[, headers]]), content = bytes | IO[bytes]
+    params: dict[str, Any] | None = None,  # query string
+    timeout: float | None = None,          # overrides the client's timeout for this request
+) -> Any                                   # parsed JSON body ({} when empty); nothing is unwrapped
+```
+
+For endpoints that have no typed method yet. Auth, error mapping (see [Exceptions](#exceptions)) and
+the [Retry policy](#retry-policy) are those of the typed methods. A path that is a full or
+scheme-relative URL, has a `.` / `..` segment (also as `..;x`), a backslash, a control character, a
+query or a fragment raises `ValueError`, also when percent-encoded (`%2e%2e`, `%2f`, `%5c`, `%3F`,
+`%23`), so a request never leaves `base_url` + `/api/v2/`. A `files` part whose content type or extra
+headers contain a line break or another control character raises `ValueError` before anything is sent. Any other method raises `ValueError` too. `AsyncDeapiClient.request()` is the awaitable twin. Use a
+sequence of pairs for a repeated multipart field such as `images[]`. The body is sent as given (no
+model-card defaults are filled in).
+
+Helpers for building such requests the way the typed methods do:
+
+```python
+from deapi_sdk import form_bool, webhook_fields, is_sync_transcription_unavailable, is_web_search_unavailable
+
+form_bool(True)                          # "1": a multipart boolean (the API's form validation accepts only "1"/"0")
+webhook_fields(webhook_url, webhook_secret)  # {} or {"webhook_url": ..., "webhook_secret": ...}; ValueError
+                                         # for a secret without a URL or a URL that is not https
+is_sync_transcription_unavailable(exc)   # a 404, or a 422 on `model`, from a synchronous transcription endpoint
+is_web_search_unavailable(exc)           # a 404 from a web search / web contents endpoint
+```
+
+The typed methods already raise `SyncTranscriptionUnavailableError` / `WebSearchUnavailableError`
+for those cases.
+
 ### Model-card defaults
 
 Parameters that depend on the model (`width`, `height`, `steps`, `frames`, `fps`, `seed`, `lang`,
 `speed`, `format`, `sample_rate`, `inference_steps`, `guidance_scale`, ...) are optional in the
 method signatures. When one is unset, the SDK fills it from the model's `info.defaults` in
 `GET /models` (one catalogue request per client, cached) and `seed` defaults to `-1` (random).
-Explicit values always win. Disable with `DeapiClient(fill_model_defaults=False)` or
-`DEAPI_FILL_MODEL_DEFAULTS=0`; the API then applies its own defaults.
+Every `*_price()` method fills exactly what its job method fills, so a quote is for the request
+the job will send. Explicit values always win. An image edit (`images.transform()` and its price) never fills `width`
+and `height`: left unset, the result keeps the size of the source image. Disable with
+`DeapiClient(fill_model_defaults=False)` or `DEAPI_FILL_MODEL_DEFAULTS=0`; the API then applies its
+own defaults.
+
+The catalogue lives in a `ModelCardCache`. Each client has its own unless one is passed as
+`model_cache`; clients that share a cache fetch each account's catalogue once:
+
+```python
+from deapi_sdk import ModelCardCache
+
+cards = ModelCardCache(
+    *,
+    ttl: float = 300.0,            # seconds before a catalogue is fetched again
+    miss_cooldown: float = 30.0,   # a slug missing from a catalogue at least this old refetches it
+    retry_cooldown: float = 60.0,  # seconds before a failed fetch is tried again
+    max_entries: int = 1000,       # catalogues kept, least recently used evicted first
+    max_unconfirmed: int = 256,    # keys whose catalogue has not loaded yet (kept apart)
+)
+client = AsyncDeapiClient(api_key=user_key, http_client=pool, model_cache=cards)
+```
+
+- One catalogue per key: the API key with `base_url`, or `model_cache_key` when given (e.g. an account
+  id, so an account's keys share one). Accounts can see different models, so a catalogue fetched
+  with one key never fills another key's requests.
+- `model_cache_key` must come from an authenticated identity (the account the API key was verified
+  to belong to), never from a value the caller picks: clients with the same `model_cache_key` share
+  one catalogue and its fetch-failure state.
+- Keys are stored only as an HMAC under a random per-cache secret, never as given.
+- Only one fetch per key runs at a time (per event loop for async clients, across threads for sync
+  clients); concurrent callers wait for it and reuse the result.
+- Keys whose first fetch has not succeeded are held in a separate pool of `max_unconfirmed`, so many
+  wrong keys cannot evict loaded catalogues.
+- A failed refresh keeps serving the stale catalogue. `len(cards)` counts loaded catalogues;
+  `cards.clear()` forgets them all.
+
+Read the cached catalogue with [`models.cached_list()` / `models.cached_get()`](#resource-models).
 
 ---
 
 ## Conventions
 
-- `FileInput` is `Path`, `bytes` or a binary file object. A plain `str` is rejected (wrap a path in
+- `FileInput` is `Path`, `bytes`, a binary file object, or a `(filename, content)` /
+  `(filename, content, content_type)` tuple as httpx takes it (content `bytes` or a binary file
+  object; without a content type, or with `None`, it is guessed from the filename's extension; the
+  filename is only a label, nothing is read from disk). A plain `str` is rejected (wrap a path in
   `Path(...)`), so untrusted input can never make the SDK read a local file.
 - Every job method returns a `Job` and has a `*_price` counterpart returning `PriceResult`. Price
   methods take the same model parameters (not `webhook_*`). The `enhance_prompt` fee is billed on
   the job and is **not** included in a price quote.
 - **Webhook parameters** on every job method: `webhook_url: str | None` (must be `https`) and
-  `webhook_secret: str | None` (32-255 characters, requires `webhook_url`). The secret is a per-job
-  HMAC key used to sign that job's deliveries; verify with [`construct_event`](#webhook-utilities).
-  Invalid combinations raise `ValueError` before any request is sent.
+  `webhook_secret: str | None` (requires `webhook_url`). The secret is a per-job HMAC key used to
+  sign that job's deliveries; verify with [`construct_event`](#webhook-utilities). A secret without
+  a URL, or a URL that is not https, raises `ValueError` before any request is sent; length rules are
+  the API's (a value it refuses is a `ValidationError`).
 - Methods are keyword-only.
 
 ---
@@ -161,7 +251,9 @@ job = client.images.transform(
 ) -> Job
 ```
 
-The per-model maximum number of sources is `max_input_images` on the model card.
+The per-model maximum number of sources is `max_input_images` on the model card. Without `width`
+and `height` the result keeps the size of the (first) source image; only models whose card sets
+`supports_custom_output_size` honour them. An unset `steps` comes from the model card.
 `transform_price()` takes the same parameters (pass the same `image` / `images`: some models price
 by input size).
 
@@ -201,6 +293,10 @@ job = client.audio.synthesize(
 ) -> Job
 ```
 
+An unset `voice` (custom voice) is the card's default voice when `lang` offers it, otherwise the
+first voice of that language (the API accepts only a voice of the chosen language, e.g. Kokoro with
+`lang="fr-fr"` gets `ff_siwis`, not its English default).
+
 `synthesize_price()`: same, but pass `text` **or** `count_text` (character count), no `ref_*`.
 
 ### `compose()`
@@ -229,7 +325,9 @@ job = client.audio.compose(
 ```
 
 `compose_price()`: `model`, `duration`, and optionally `inference_steps`, `guidance_scale`,
-`caption`, `lyrics`, `bpm`, `keyscale`, `timesignature`, `vocal_language`. It quotes the requested
+`caption`, `lyrics`, `bpm`, `keyscale`, `timesignature`, `vocal_language`, `format`. Unset
+`format`, `inference_steps` and `guidance_scale` are filled from the card as for `compose()` (the
+API checks a quote as it checks the job; the longest duration can depend on the format). It quotes the requested
 `duration`; the job is billed by the length actually generated, so a song that ends early costs less
 than the quote (never more). Read the final charge from the finished job (`JobResult.price_amount`).
 
@@ -260,6 +358,9 @@ job = client.video.generate(
 ) -> Job
 ```
 
+`generate_price()` takes what the quote endpoint takes: `model`, `width`, `height`, `frames`, `fps`,
+`steps`, `guidance` (no `prompt`, `seed` or `negative_prompt`); the card fills it as for `generate()`.
+
 ### `animate()`
 
 Image-to-video. Two input modes, pick one:
@@ -289,13 +390,13 @@ job = client.video.animate(
 
 List order binds files to prompt tags: `ref_images[0]` is `<Picture 1>`, `ref_videos[0]` is
 `<Video 1>`, `ref_audios[0]` is `<Audio 1>` (`<Audio 2>` if the reference video has its own audio
-track). Numbering is independent per type. Limits come from the model card (`max_ref_images`,
-`max_ref_videos`, `max_ref_audios`, `max_ref_files`); the API never accepts more than 9 images, 1
-video or 3 audios. Raises `ValueError` for mixed modes, audio-only references or no image source.
+track). Numbering is independent per type. How many references a model takes is on its card
+(`max_ref_images`, `max_ref_videos`, `max_ref_audios`, `max_ref_files`); the API checks the counts
+(a 422 states its limit). Raises `ValueError` for mixed modes, audio-only references or no image source.
 
 `animate_price()`: `model`, `width`, `height`, `frames`, `fps`, `steps`, `guidance`, plus the
-*counts* `ref_images_count` (0-9), `ref_videos_count` (0-1), `ref_audios_count` (0-3). More than 2
-reference images apply a x2 multiplier, any reference video x3 (highest wins).
+*counts* `ref_images_count`, `ref_videos_count`, `ref_audios_count` (reference images and videos can
+raise the price; the API checks the counts).
 
 ### `generate_from_audio()`
 
@@ -334,10 +435,13 @@ present, else downloads `result_url` without the API key.
 ### `upscale()`
 
 ```python
-client.video.upscale(*, video: FileInput, model: str, webhook_url=None, webhook_secret=None) -> Job
+client.video.upscale(*, video: FileInput, model: str, scale: int | None = None, webhook_url=None, webhook_secret=None) -> Job
 ```
 
-`upscale_price()` takes `model` plus `video` **or** `width` + `height` + `duration` (seconds). `upscale()` takes `scale` on models whose card has a `scale` range (FlashVSR_Tiny: 2-4).
+`upscale_price()` takes `model` plus `video` **or** `width` + `height` + `duration` (seconds), and
+`scale`. A model whose card has a `min_scale` / `max_scale` range (FlashVSR_Tiny: 2-4) requires
+`scale`: left unset, the SDK sends the card's default factor, else the smallest of the range (job and
+quote alike). A model without a range has a fixed factor (RealESRGAN_Vid_x4) and refuses `scale`.
 
 Video character replacement and video background removal were removed in 0.5.0; use `animate()`
 with the character as `ref_images` and the source motion as `ref_videos` to replace a character.
@@ -356,7 +460,7 @@ job = client.transcription.create(
     model: str,
     source_url: str | None = None,              # exactly one of source_url / source_file
     source_file: FileInput | None = None,
-    include_ts: bool | None = None,             # implied by ts_level / diarize
+    include_ts: bool | None = None,             # sent as True when ts_level or diarize is set
     ts_level: str | None = None,                # "segment" | "word" | "char" (per model card timestamp_levels)
     diarize: bool | None = None,                # label speakers (models with supports_diarization)
     lang: str | None = None,                    # ISO code; unset or "auto" = detect
@@ -383,7 +487,7 @@ result = client.transcription.transcribe_sync(
     *,
     source_file: FileInput,                     # short clip: aac, mpeg, mp4/m4a, ogg, wav, webm, flac
     model: str = "FluidSpeechPro",
-    include_ts: bool | None = None,             # implied by ts_level
+    include_ts: bool | None = None,             # sent as True when ts_level is set
     ts_level: str | None = None,                # "segment" (default with timestamps) | "word"
 ) -> SyncTranscriptionResult
 
@@ -408,9 +512,8 @@ class SyncTranscriptionResult(BaseModel):
     segments: list[TranscriptSegment] | None   # only with timestamps; words only at ts_level="word"
 ```
 
-Synchronous transcription is in limited availability; accounts without access get a 404 or a 422
-on `model`, raised as `SyncTranscriptionUnavailableError` (also a `NotFoundError` /
-`ValidationError`). The SDK does not check clip limits itself (the API sets them and they can
+A 404 or a 422 on `model` means synchronous transcription is not available for the request; it is
+raised as `SyncTranscriptionUnavailableError` (also a `NotFoundError` / `ValidationError`). The SDK does not check clip limits itself (the API sets them and they can
 change): a clip that is too long or a bad file is a `ValidationError` on `source_file`, with the
 API's message (which states the limit) followed by a pointer to `create()`.
 Missing credit is an `InsufficientBalanceError`, and the rate limit (shared with `create()`) a
@@ -588,8 +691,8 @@ For `search()`, `text` / `excerpts` / `summary` / `freshness_hours` are sent as 
 
 ```python
 class WebResults(BaseModel):          # extra fields allowed
-    request_id: str                   # identifies the call (usage report, support)
-    cost: float                       # USD charged; 0 when not charged
+    request_id: str | None            # identifies the call (usage report, support)
+    cost: float | None                # USD charged; 0 when not charged (None when the API leaves it out)
     results: list[WebPage]
 
 class WebPage(BaseModel):             # fields a page does not provide are None
@@ -678,7 +781,18 @@ response = client.models.list(
 
 models = client.models.list_all(*, inference_types=None, tags=None, sort=None) -> list[ModelInfo]
 model = client.models.get(slug: str) -> ModelInfo | None
+
+# From the client's model cache (the catalogue used for card defaults), no request when fresh
+models = client.models.cached_list() -> list[ModelInfo]
+model = client.models.cached_get(slug: str) -> ModelInfo | None
 ```
+
+`list()`, `list_all()` and `get()` always call the API. `cached_list()` and `cached_get()` read the
+client's [model cache](#model-card-defaults): fetched on first use, refreshed after its `ttl`, shared
+by clients on one `ModelCardCache`. `cached_get()` refetches a catalogue older than `miss_cooldown`
+that lacks the slug, so a model the account just gained is found. Both raise the fetch error (e.g.
+`AuthenticationError`) when no catalogue could be loaded, also during the retry cooldown; a stale
+catalogue is returned when a refresh fails. Treat the returned models as read-only.
 
 `ModelInfo` has `name`, `slug`, `inference_types`, `status`, `tags`, `info` (with `limits`,
 `features`, `defaults`), `loras`, `languages`. Helper properties: `limits`, `features`.
@@ -787,7 +901,9 @@ variable, then the value from `GET /websocket` (`client.websocket_config()`, bel
 When `client_id`, `ws_url` and `app_key` are all set (arguments or environment), no extra request is
 made. Otherwise the SDK fetches the parameters **once at connect time** (`connect()` / `with` /
 `await connect()` / `async with`; constructors do no I/O), fills only the missing fields and keeps the
-result for reconnects. When discovery ran, the returned `auth_endpoint` is used to authorize the channel.
+result for reconnects. When discovery ran, the returned `auth_endpoint` is used to authorize the channel
+when it is on the API's own origin (the scheme, host and port of `base_url`); any other is ignored
+and the default `{base_url}/broadcasting/auth` is used, since the authorization carries the API key.
 
 When the API does not provide these settings (`GET /websocket` answers 404), the SDK uses the
 built-in production WebSocket server and its public app key for whatever is missing, so only the
@@ -857,12 +973,13 @@ while disconnected are lost; `wait()` compensates with the HTTP check after reco
 
 ```python
 class JobResult(BaseModel):
-    status: JobStatus                       # "pending" | "processing" | "done" | "error"
+    status: JobStatus | str                 # "pending" | "processing" | "done" | "error"; "failed" is read as
+                                            # "error"; an unknown value stays a str (not terminal)
     preview: str | None
     result_url: str | None
     results_alt_formats: dict | None        # {"jpg": "...", "webp": "..."}
     result: str | None                      # inline result (return_result_in_response=True)
-    progress: float | None
+    progress: float | None                  # 0-100 as reported; None when the response has none
     error_code: str | None                  # on failure: WORKER_TIMEOUT | WORKER_ERROR | PROCESSING_ERROR
     error_reason: str | None
     retryable: bool | None
@@ -945,8 +1062,14 @@ DeapiError                              # .message  .status_code  .body  .code
 |-----------|---------|
 | `code` | Machine-readable code from the API body (`None` if absent) |
 | `status_code` | HTTP status (`None` for `NetworkError` / `JobTimeoutError`) |
-| `message` | Human-readable message |
+| `message` | Human-readable message, as the API sent it |
+| `detail` | `message` plus every field error in the body: `message [field: error; field: error]` |
 | `body` | Parsed response body, if any |
+
+The API's 422 message repeats only the first field error (`... (and 1 more error)`) and some
+answers carry a generic message, so show `detail` to a person or an LLM: it lists every field error
+(and is just `message` when the body lists none, or only the one `message` already states).
+`format_error_detail(message, errors)` builds the same text from a `{field: [messages]}` mapping.
 
 Specific attributes:
 
@@ -982,8 +1105,8 @@ authentication failures during the channel authorization surface as the usual `A
 the **account** has no credit. They need different fixes (raise the key's limit vs. top up).
 
 `SyncTranscriptionUnavailableError` is raised by `transcription.transcribe_sync()` /
-`transcribe_sync_price()` when the account cannot use synchronous transcription. Each instance is
-also a `NotFoundError` (404) or a `ValidationError` (422 on `model`).
+`transcribe_sync_price()` when synchronous transcription is not available for the request. Each
+instance is also a `NotFoundError` (404) or a `ValidationError` (422 on `model`).
 
 Backward compatibility: `except AccountSuspendedError` (it used to catch every 403) and
 `except ValidationError` (still catches `InsufficientBalanceError`) keep working. Catch
@@ -991,7 +1114,7 @@ Backward compatibility: `except AccountSuspendedError` (it used to catch every 4
 
 ### Retry policy
 
-Up to `max_retries` attempts with exponential backoff (429 waits for `Retry-After`).
+Up to `max_retries` retries with exponential backoff (429 waits for `Retry-After`).
 
 | Request | Retried on |
 |---------|-----------|
@@ -1002,6 +1125,16 @@ Up to `max_retries` attempts with exponential backoff (429 waits for `Retry-Afte
 Non-idempotent requests are **never** retried after a timeout or a 5xx, because the server may
 already have accepted (and billed) the job. After a `NetworkError` / `ServerError` on submission,
 check your jobs before resubmitting.
+
+**429 (rate limited).** The request was refused before processing, so sending it again cannot charge
+twice; the only cost is the wait. The client waits the `Retry-After` (at least 1 s) and retries,
+when that is at most `max_retry_after` (default 60 s). A longer `Retry-After` (a daily limit, a
+far-future date) raises `RateLimitError` at once, since a retry before then would be refused again;
+`retry_after` holds the server's value in seconds. `post_rate_limit_retries` caps the retries of a
+POST, PATCH or DELETE after a 429 (default: as many as `max_retries`; `GET` is not affected). The
+default suits scripts that wait for their result. A server whose own callers time out should bound
+the wait, so a job is not submitted after its caller gave up and retried, e.g.
+`max_retry_after=10.0, post_rate_limit_retries=1`.
 
 ---
 

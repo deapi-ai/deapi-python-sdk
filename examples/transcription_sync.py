@@ -4,8 +4,8 @@ The transcript comes back in the same HTTP response: no job, no polling, no webh
 For longer audio use the regular transcription, ``client.transcription.create()``
 (see transcription.py). The current clip limits are in the deAPI docs: https://docs.deapi.ai
 
-Synchronous transcription is in limited availability; accounts without access get a 404
-or a 422 on ``model`` (raised as ``SyncTranscriptionUnavailableError``).
+A 404 or a 422 on ``model`` means synchronous transcription is not available for the
+request (raised as ``SyncTranscriptionUnavailableError``); use the regular transcription.
 
 Usage:
     export DEAPI_API_KEY="sk-dp-<id>-<secret>"
@@ -30,7 +30,7 @@ with DeapiClient() as client:
             ts_level="word",     # optional: segment | word (implies timestamps)
         )
     except SyncTranscriptionUnavailableError:
-        print("Synchronous transcription is not available for this account; use transcription.create().")
+        print("Synchronous transcription is not available for this request; use transcription.create().")
         raise SystemExit(1) from None
     except ValidationError as e:
         # e.g. errors["source_file"]: the clip is too long or too large (the message states the

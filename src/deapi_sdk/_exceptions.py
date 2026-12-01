@@ -2,6 +2,15 @@ from __future__ import annotations
 
 from typing import Any
 
+# Longest error text the SDK builds from a response body (message, detail). A client-side bound so an
+# unexpected body (an HTML error page, a huge field list) cannot flood logs or a caller's output.
+MAX_MESSAGE_LENGTH = 2000
+
+
+def clip_message(text: str, limit: int = MAX_MESSAGE_LENGTH) -> str:
+    """``text`` cut to ``limit`` characters, ending in an ellipsis when it was longer."""
+    return text if len(text) <= limit else text[: limit - 1] + "\u2026"
+
 
 class DeapiError(Exception):
     """Base exception for all SDK errors.
@@ -25,6 +34,37 @@ class DeapiError(Exception):
         if code is None and isinstance(body, dict) and isinstance(body.get("code"), str):
             code = body["code"]
         self.code = code
+
+    @property
+    def detail(self) -> str:
+        """``message`` followed by every field error the API listed, for showing to a person or an LLM.
+
+        The API's own 422 message repeats only the first field error ("... (and 1 more error)"), and
+        some answers carry a generic message, so the cause is in ``errors``. ``detail`` reads
+        ``message [field: error; field: error]``; it is just ``message`` when the body lists no field
+        errors, or only the one ``message`` already states. ``message`` itself is unchanged.
+        """
+        errors = getattr(self, "errors", None)
+        if not isinstance(errors, dict) or not errors:
+            errors = _normalize_errors(self.body.get("errors")) if isinstance(self.body, dict) else {}
+        return format_error_detail(self.message, errors)
+
+
+def format_error_detail(message: str, errors: dict[str, list[str]] | None) -> str:
+    """``message`` followed by each field error in ``errors`` (``{field: [messages]}``).
+
+    The text of :attr:`DeapiError.detail`; usable on an error body from elsewhere (normalise it
+    first: each value a list of strings). A list without field names (key ``"_"``) is listed as is.
+    The result is cut to ``MAX_MESSAGE_LENGTH`` characters (ending in an ellipsis).
+    """
+    details = [
+        msg if field == "_" else f"{field}: {msg}"
+        for field, msgs in (errors or {}).items()
+        for msg in msgs
+    ]
+    if not details or (len(details) == 1 and details[0].endswith(message)):
+        return clip_message(message)
+    return clip_message(f"{message} [{'; '.join(details)}]")
 
 
 class AuthenticationError(DeapiError):
@@ -154,7 +194,7 @@ class ActiveKeyLimitReachedError(ValidationError):
 
 
 class SyncTranscriptionUnavailableError(DeapiError):
-    """Synchronous transcription is not available for this account.
+    """Synchronous transcription is not available for this request.
 
     Raised by ``transcription.transcribe_sync()`` and ``transcribe_sync_price()`` for a 404, or for a
     422 that rejects ``model``. Every instance is also a ``NotFoundError`` (404) or a
@@ -174,8 +214,8 @@ class _SyncTranscriptionModelError(SyncTranscriptionUnavailableError, Validation
 def sync_transcription_unavailable(exc: DeapiError) -> SyncTranscriptionUnavailableError | None:
     """Return the ``SyncTranscriptionUnavailableError`` for ``exc``, or None if it is another error.
 
-    A 404 (``NotFoundError``) or a 422 whose ``errors`` name ``model`` means the account cannot use
-    synchronous transcription. Other 422s (the file, the balance) are left as they are.
+    A 404 (``NotFoundError``) or a 422 whose ``errors`` name ``model`` means synchronous
+    transcription is not available for the request. Other 422s (the file, the balance) are left as they are.
     """
     kwargs: dict[str, Any] = {"status_code": exc.status_code, "body": exc.body, "code": exc.code}
     if isinstance(exc, NotFoundError):
@@ -186,6 +226,29 @@ def sync_transcription_unavailable(exc: DeapiError) -> SyncTranscriptionUnavaila
     ):
         return _SyncTranscriptionModelError(exc.message, **kwargs, errors=exc.errors)
     return None
+
+
+def is_sync_transcription_unavailable(error: BaseException) -> bool:
+    """True when ``error`` (from a synchronous transcription endpoint) means it is not available.
+
+    A 404 or a 422 on ``model`` means synchronous transcription is not available for the request.
+    The SDK's own ``transcribe_sync()`` and ``transcribe_sync_price()`` already
+    raise ``SyncTranscriptionUnavailableError`` for these; this is for requests sent another way
+    (``client.request()``). Other 422s (the file, the balance) are False.
+    """
+    if isinstance(error, SyncTranscriptionUnavailableError):
+        return True
+    return isinstance(error, DeapiError) and sync_transcription_unavailable(error) is not None
+
+
+def is_web_search_unavailable(error: BaseException) -> bool:
+    """True when ``error`` (from a web search or web contents endpoint) means the account has no access.
+
+    Web search is in limited availability: an account without access gets a 404 on every web
+    endpoint. ``client.web`` already raises ``WebSearchUnavailableError`` for it; this is for requests
+    sent another way. Only meaningful for errors of the web endpoints (any 404 is True).
+    """
+    return isinstance(error, NotFoundError)
 
 
 class RateLimitError(DeapiError):

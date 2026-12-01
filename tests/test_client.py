@@ -273,7 +273,7 @@ def _base(max_retry_after: float = 60.0) -> BaseClient:
 
 
 class TestRetryAfterCap:
-    """A 429 Retry-After is honoured but never sleeps past the cap."""
+    """A 429 Retry-After up to the cap is waited out; a longer one is raised at once."""
 
     def test_default_cap_is_60s(self) -> None:
         assert ClientConfig(api_key="k").max_retry_after == 60.0
@@ -282,16 +282,20 @@ class TestRetryAfterCap:
         wait = _base()._should_retry(RateLimitError("rl", retry_after=5.0), attempt=0)
         assert wait == 5.0
 
-    def test_huge_value_is_capped(self) -> None:
-        # e.g. a day-bucket Retry-After, or a far-future HTTP-date parsed to seconds
-        wait = _base()._should_retry(RateLimitError("rl", retry_after=3600.0), attempt=0)
+    def test_value_at_cap_is_honoured(self) -> None:
+        wait = _base()._should_retry(RateLimitError("rl", retry_after=60.0), attempt=0)
         assert wait == 60.0
 
+    def test_huge_value_is_not_waited_for(self) -> None:
+        # e.g. a day-bucket Retry-After, or a far-future HTTP-date parsed to seconds: waiting the
+        # cap and retrying early would only be refused again
+        wait = _base()._should_retry(RateLimitError("rl", retry_after=3600.0), attempt=0)
+        assert wait is None
+
     def test_cap_is_configurable(self) -> None:
-        wait = _base(max_retry_after=45.0)._should_retry(
-            RateLimitError("rl", retry_after=3600.0), attempt=0
-        )
-        assert wait == 45.0
+        base = _base(max_retry_after=45.0)
+        assert base._should_retry(RateLimitError("rl", retry_after=45.0), attempt=0) == 45.0
+        assert base._should_retry(RateLimitError("rl", retry_after=46.0), attempt=0) is None
 
     def test_floor_is_1s(self) -> None:
         wait = _base()._should_retry(RateLimitError("rl", retry_after=0.0), attempt=0)

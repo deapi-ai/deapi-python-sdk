@@ -43,11 +43,12 @@ class WebResults(BaseModel):
     """Result of ``client.web.search()`` / ``client.web.contents()``: no job, no polling.
 
     ``cost`` is what the call was charged in USD (``0`` when it was not charged). ``request_id``
-    identifies the call in your usage report and for support.
+    identifies the call in your usage report and for support. Both are ``None`` when the API leaves
+    them out, so a response without them still parses.
     """
 
     model_config = ConfigDict(extra="allow")
 
-    request_id: str
-    cost: float
+    request_id: str | None = None
+    cost: float | None = None
     results: list[WebPage] = []

@@ -3,11 +3,11 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from deapi_sdk._cards import VIDEO_KEYS, afill_payload, fill_payload
+from deapi_sdk._cards import UPSCALE_KEYS, VIDEO_KEYS, afill_payload, fill_payload
 from deapi_sdk._client import AsyncHTTPClient, SyncHTTPClient
 from deapi_sdk._download import adownload_text, download_text
 from deapi_sdk._exceptions import DeapiError
-from deapi_sdk._files import FileInput, normalize_file
+from deapi_sdk._files import FileInput, is_file_tuple, normalize_file
 from deapi_sdk._payload import drop_none, form_bool, webhook_fields
 from deapi_sdk._polling import AsyncJob, Job
 from deapi_sdk.types.common import JobResult, PriceResult
@@ -62,29 +62,26 @@ class Video:
     def generate_price(
         self,
         *,
-        prompt: str,
         model: str,
         width: int | None = None,
         height: int | None = None,
-        steps: int | None = None,
-        seed: int | None = None,
         frames: int | None = None,
         fps: int | None = None,
-        negative_prompt: str | None = None,
+        steps: int | None = None,
         guidance: float | None = None,
     ) -> PriceResult:
         """Calculate price for text-to-video generation.
 
-        Unset ``width``, ``height``, ``frames`` and ``fps`` are taken from the model's
-        ``info.defaults`` (one catalogue request per
-        client, cached; disable with ``fill_model_defaults=False``).
+        Takes what the quote endpoint takes: the model and the output settings (no prompt, seed or
+        negative prompt, which do not change the price). Unset ``width``, ``height``, ``frames``,
+        ``fps`` and ``steps`` are filled from the model card exactly as for ``generate()`` (one
+        catalogue request per client, cached; disable with ``fill_model_defaults=False``).
         """
         url = self._client._resolve_endpoint("txt2video_price")
-        payload = _build_txt2video_payload(
-            prompt=prompt, model=model, width=width, height=height,
-            steps=steps, seed=seed, frames=frames, fps=fps,
-            negative_prompt=negative_prompt, guidance=guidance,
-        )
+        payload = drop_none({
+            "model": model, "width": width, "height": height,
+            "frames": frames, "fps": fps, "steps": steps, "guidance": guidance,
+        })
         payload = fill_payload(self._client, payload, VIDEO_KEYS)
         resp = self._client.post(url, json=payload)
         return PriceResult.model_validate(resp.get("data", resp))
@@ -123,9 +120,9 @@ class Video:
         The order of each reference list binds the files to prompt tags: ``ref_images[0]`` is
         ``<Picture 1>``, ``ref_images[1]`` is ``<Picture 2>``, ``ref_videos[0]`` is ``<Video 1>`` and
         ``ref_audios[0]`` is ``<Audio 1>`` (``<Audio 2>`` if the reference video has its own audio track).
-        Numbering is independent per type. Reference limits come from the model card
-        (``max_ref_images``, ``max_ref_videos``, ``max_ref_audios``, ``max_ref_files``); the API never
-        accepts more than 9 images, 1 video or 3 audios. Parts are sent as ``ref_images[0]``, ``ref_images[1]``, ...
+        Numbering is independent per type. How many references a model takes is on its card
+        (``max_ref_images``, ``max_ref_videos``, ``max_ref_audios``, ``max_ref_files``); the API checks
+        the counts (a 422 states its limit). Parts are sent as ``ref_images[0]``, ``ref_images[1]``, ...
 
         Unset ``width``, ``height``, ``frames`` and ``fps`` are taken from the model's
         ``info.defaults`` (one catalogue request per
@@ -167,9 +164,8 @@ class Video:
         """Calculate price for image-to-video animation.
 
         For reference mode pass the *number* of reference files the job will carry, not the files
-        (``ref_images_count`` 0-9, ``ref_videos_count`` 0-1, ``ref_audios_count`` 0-3).
-        More than 2 reference images applies a x2 multiplier, any reference video x3 (the highest wins,
-        they do not stack). Reference audio adds no surcharge. The quote does not check model limits.
+        (``ref_images_count``, ``ref_videos_count``, ``ref_audios_count``): reference images and videos
+        can raise the price. The API checks the counts; the quote does not check the model's own limits.
 
         Unset ``width``, ``height``, ``frames`` and ``fps`` are taken from the model's
         ``info.defaults`` (one catalogue request per
@@ -327,8 +323,9 @@ class Video:
     ) -> Job:
         """Submit a video upscale job.
 
-        ``scale`` is the upscale factor; only models whose card has a ``scale`` range accept it
-        (e.g. FlashVSR: 2-4). Left unset, such models use their smallest factor.
+        ``scale`` is the upscale factor. A model whose card has a ``min_scale``/``max_scale`` range
+        requires it; left unset, the card's default factor is sent, else the smallest of the range.
+        A model without a range has a fixed factor and refuses ``scale`` (the API's 422).
         """
         url = self._client._resolve_endpoint("vid_upscale")
         data: dict[str, Any] = {"model": model}
@@ -336,6 +333,7 @@ class Video:
             data["scale"] = scale
         data.update(webhook_fields(webhook_url, webhook_secret))
         files = [("video", normalize_file(video, "video"))]
+        data = fill_payload(self._client, data, UPSCALE_KEYS, form=True)
         resp = self._client.post(url, data=data, files=files)
         request_id = resp["data"]["request_id"]
         status_url = self._client._resolve_endpoint("request_status")
@@ -353,7 +351,8 @@ class Video:
     ) -> PriceResult:
         """Calculate price for video upscale.
 
-        Pass the ``video`` itself, or its ``width``, ``height`` and ``duration`` (seconds).
+        Pass the ``video`` itself, or its ``width``, ``height`` and ``duration`` (seconds). An unset
+        ``scale`` is filled as for ``upscale()``, so the quote is for the factor the job will use.
         """
         url = self._client._resolve_endpoint("vid_upscale_price")
         if video is not None:
@@ -363,11 +362,13 @@ class Video:
             if duration is not None:
                 data["duration"] = duration
             files = [("video", normalize_file(video, "video"))]
+            data = fill_payload(self._client, data, UPSCALE_KEYS, form=True)
             resp = self._client.post(url, data=data, files=files)
         else:
             payload = drop_none({
                 "model": model, "width": width, "height": height, "scale": scale, "duration": duration,
             })
+            payload = fill_payload(self._client, payload, UPSCALE_KEYS)
             resp = self._client.post(url, json=payload)
         return PriceResult.model_validate(resp.get("data", resp))
 
@@ -377,6 +378,8 @@ class Video:
         ``result`` is the ``JobResult`` from ``job.wait()`` / ``job.status()``, a raw JSON string, or a
         ``result_url``. Inline ``result`` JSON is used when present; otherwise ``result_url`` is downloaded
         **without** the Authorization header (it is a storage URL; the API key is never sent to it).
+        A server must not pass a URL it got from an untrusted source: the download uses a plain HTTP
+        client that follows redirects and honours proxy environment variables.
         """
         inline, result_url = _description_source(result)
         if inline is not None:
@@ -432,29 +435,26 @@ class AsyncVideo:
     async def generate_price(
         self,
         *,
-        prompt: str,
         model: str,
         width: int | None = None,
         height: int | None = None,
-        steps: int | None = None,
-        seed: int | None = None,
         frames: int | None = None,
         fps: int | None = None,
-        negative_prompt: str | None = None,
+        steps: int | None = None,
         guidance: float | None = None,
     ) -> PriceResult:
         """Calculate price for text-to-video generation.
 
-        Unset ``width``, ``height``, ``frames`` and ``fps`` are taken from the model's
-        ``info.defaults`` (one catalogue request per
-        client, cached; disable with ``fill_model_defaults=False``).
+        Takes what the quote endpoint takes: the model and the output settings (no prompt, seed or
+        negative prompt, which do not change the price). Unset ``width``, ``height``, ``frames``,
+        ``fps`` and ``steps`` are filled from the model card exactly as for ``generate()`` (one
+        catalogue request per client, cached; disable with ``fill_model_defaults=False``).
         """
         url = self._client._resolve_endpoint("txt2video_price")
-        payload = _build_txt2video_payload(
-            prompt=prompt, model=model, width=width, height=height,
-            steps=steps, seed=seed, frames=frames, fps=fps,
-            negative_prompt=negative_prompt, guidance=guidance,
-        )
+        payload = drop_none({
+            "model": model, "width": width, "height": height,
+            "frames": frames, "fps": fps, "steps": steps, "guidance": guidance,
+        })
         payload = await afill_payload(self._client, payload, VIDEO_KEYS)
         resp = await self._client.post(url, json=payload)
         return PriceResult.model_validate(resp.get("data", resp))
@@ -493,9 +493,9 @@ class AsyncVideo:
         The order of each reference list binds the files to prompt tags: ``ref_images[0]`` is
         ``<Picture 1>``, ``ref_images[1]`` is ``<Picture 2>``, ``ref_videos[0]`` is ``<Video 1>`` and
         ``ref_audios[0]`` is ``<Audio 1>`` (``<Audio 2>`` if the reference video has its own audio track).
-        Numbering is independent per type. Reference limits come from the model card
-        (``max_ref_images``, ``max_ref_videos``, ``max_ref_audios``, ``max_ref_files``); the API never
-        accepts more than 9 images, 1 video or 3 audios. Parts are sent as ``ref_images[0]``, ``ref_images[1]``, ...
+        Numbering is independent per type. How many references a model takes is on its card
+        (``max_ref_images``, ``max_ref_videos``, ``max_ref_audios``, ``max_ref_files``); the API checks
+        the counts (a 422 states its limit). Parts are sent as ``ref_images[0]``, ``ref_images[1]``, ...
 
         Unset ``width``, ``height``, ``frames`` and ``fps`` are taken from the model's
         ``info.defaults`` (one catalogue request per
@@ -537,9 +537,8 @@ class AsyncVideo:
         """Calculate price for image-to-video animation.
 
         For reference mode pass the *number* of reference files the job will carry, not the files
-        (``ref_images_count`` 0-9, ``ref_videos_count`` 0-1, ``ref_audios_count`` 0-3).
-        More than 2 reference images applies a x2 multiplier, any reference video x3 (the highest wins,
-        they do not stack). Reference audio adds no surcharge. The quote does not check model limits.
+        (``ref_images_count``, ``ref_videos_count``, ``ref_audios_count``): reference images and videos
+        can raise the price. The API checks the counts; the quote does not check the model's own limits.
 
         Unset ``width``, ``height``, ``frames`` and ``fps`` are taken from the model's
         ``info.defaults`` (one catalogue request per
@@ -697,8 +696,9 @@ class AsyncVideo:
     ) -> AsyncJob:
         """Submit a video upscale job.
 
-        ``scale`` is the upscale factor; only models whose card has a ``scale`` range accept it
-        (e.g. FlashVSR: 2-4). Left unset, such models use their smallest factor.
+        ``scale`` is the upscale factor. A model whose card has a ``min_scale``/``max_scale`` range
+        requires it; left unset, the card's default factor is sent, else the smallest of the range.
+        A model without a range has a fixed factor and refuses ``scale`` (the API's 422).
         """
         url = self._client._resolve_endpoint("vid_upscale")
         data: dict[str, Any] = {"model": model}
@@ -706,6 +706,7 @@ class AsyncVideo:
             data["scale"] = scale
         data.update(webhook_fields(webhook_url, webhook_secret))
         files = [("video", normalize_file(video, "video"))]
+        data = await afill_payload(self._client, data, UPSCALE_KEYS, form=True)
         resp = await self._client.post(url, data=data, files=files)
         request_id = resp["data"]["request_id"]
         status_url = self._client._resolve_endpoint("request_status")
@@ -723,7 +724,8 @@ class AsyncVideo:
     ) -> PriceResult:
         """Calculate price for video upscale.
 
-        Pass the ``video`` itself, or its ``width``, ``height`` and ``duration`` (seconds).
+        Pass the ``video`` itself, or its ``width``, ``height`` and ``duration`` (seconds). An unset
+        ``scale`` is filled as for ``upscale()``, so the quote is for the factor the job will use.
         """
         url = self._client._resolve_endpoint("vid_upscale_price")
         if video is not None:
@@ -733,11 +735,13 @@ class AsyncVideo:
             if duration is not None:
                 data["duration"] = duration
             files = [("video", normalize_file(video, "video"))]
+            data = await afill_payload(self._client, data, UPSCALE_KEYS, form=True)
             resp = await self._client.post(url, data=data, files=files)
         else:
             payload = drop_none({
                 "model": model, "width": width, "height": height, "scale": scale, "duration": duration,
             })
+            payload = await afill_payload(self._client, payload, UPSCALE_KEYS)
             resp = await self._client.post(url, json=payload)
         return PriceResult.model_validate(resp.get("data", resp))
 
@@ -745,6 +749,8 @@ class AsyncVideo:
         """Return the typed result of a finished :meth:`describe` job (see :meth:`Video.get_description`).
 
         The ``result_url`` download carries no Authorization header.
+        A server must not pass a URL it got from an untrusted source: the download uses a plain HTTP
+        client that follows redirects and honours proxy environment variables.
         """
         inline, result_url = _description_source(result)
         if inline is not None:
@@ -756,6 +762,8 @@ class AsyncVideo:
 def _as_list(items: Any) -> list[Any]:
     if items is None:
         return []
+    if is_file_tuple(items):  # one (filename, content[, content_type]) file, not a list of files
+        return [items]
     if isinstance(items, (list, tuple)):
         return list(items)
     return [items]
@@ -823,9 +831,6 @@ def _build_img2video_multipart(
         raise ValueError(
             "ref_images/ref_videos/ref_audios cannot be combined with first_frame_image/last_frame_image"
         )
-    for label, items, cap in (("ref_images", images, 9), ("ref_videos", videos, 1), ("ref_audios", audios, 3)):
-        if len(items) > cap:
-            raise ValueError(f"{label} accepts at most {cap} files (got {len(items)})")
     if audios and not (images or videos):
         raise ValueError("ref_audios requires at least one ref_images or ref_videos entry")
     if first_frame_image is None and last_frame_image is None and not (images or videos):

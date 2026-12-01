@@ -10,7 +10,7 @@ import httpx
 import pytest
 import respx
 
-from deapi_sdk import AsyncDeapiClient, DeapiClient
+from deapi_sdk import AsyncDeapiClient, DeapiClient, ValidationError
 from deapi_sdk.types.common import JobResult
 from deapi_sdk.types.video import VideoDescription, parse_video_description
 
@@ -68,17 +68,22 @@ class TestGenerate:
         with pytest.raises(ValueError):
             client.video.generate(prompt="p", model="m", webhook_secret=SECRET)
 
-    def test_short_secret_rejected(self, client: DeapiClient) -> None:
-        with pytest.raises(ValueError):
+    def test_plain_http_url_rejected(self, client: DeapiClient) -> None:
+        with pytest.raises(ValueError, match="https"):
             client.video.generate(
-                prompt="p", model="m", webhook_url="https://x.example/h", webhook_secret="short"
+                prompt="p", model="m", webhook_url="http://x.example/h", webhook_secret=SECRET
             )
 
     @respx.mock
     def test_price_minimal(self, client: DeapiClient) -> None:
         route = respx.post(f"{V2}/videos/generations/price").mock(return_value=httpx.Response(200, json=PRICE))
-        assert client.video.generate_price(prompt="p", model="m", frames=40).price == 0.5
-        assert json.loads(route.calls.last.request.content) == {"prompt": "p", "model": "m", "frames": 40}
+        assert client.video.generate_price(model="m", frames=40).price == 0.5
+        assert json.loads(route.calls.last.request.content) == {"model": "m", "frames": 40}
+
+    def test_price_takes_no_prompt(self, client: DeapiClient) -> None:
+        # The quote endpoint takes no prompt, seed or negative prompt.
+        with pytest.raises(TypeError):
+            client.video.generate_price(prompt="p", model="m")  # type: ignore[call-arg]
 
 
 class TestAnimateReferences:
@@ -115,11 +120,36 @@ class TestAnimateReferences:
         with pytest.raises(ValueError, match="cannot be combined"):
             client.video.animate(prompt="p", model="m", ref_images=[b"x"], **{keyframe: b"y"})
 
-    @pytest.mark.parametrize("field,cap", [("ref_images", 9), ("ref_videos", 1), ("ref_audios", 3)])
-    def test_reference_caps(self, client: DeapiClient, field: str, cap: int) -> None:
-        kwargs: dict = {"ref_images": [b"i"], field: [b"x"] * (cap + 1)}
-        with pytest.raises(ValueError, match=f"{field} accepts at most {cap}"):
-            client.video.animate(prompt="p", model="m", **kwargs)
+    @respx.mock
+    def test_file_tuples_keep_name_and_type(self, client: DeapiClient) -> None:
+        route = respx.post(f"{V2}/videos/animations").mock(return_value=httpx.Response(200, json=JOB))
+        client.video.animate(prompt="p", model="m", ref_images=("cat.png", b"png"))  # type: ignore[arg-type]
+        client.video.animate(prompt="p", model="m", first_frame_image=("frame.webp", b"w", None))
+        first = route.calls[0].request.content.decode("latin-1")
+        assert 'name="ref_images[0]"; filename="cat.png"' in first and "Content-Type: image/png" in first
+        assert 'name="ref_images[1]"' not in first  # a single tuple is one file, not two
+        second = route.calls[1].request.content.decode("latin-1")
+        assert 'filename="frame.webp"' in second and "Content-Type: image/webp" in second
+
+    @respx.mock
+    @pytest.mark.parametrize("field", ["ref_images", "ref_videos", "ref_audios"])
+    def test_reference_counts_are_left_to_the_api(self, client: DeapiClient, field: str) -> None:
+        # No local cap: every file is sent, and the API's 422 states its limit.
+        route = respx.post(f"{V2}/videos/animations").mock(return_value=httpx.Response(200, json=JOB))
+        files = [b"x"] * 12
+        kwargs: dict = {"ref_images": [b"i"], field: files} if field != "ref_images" else {field: files}
+        client.video.animate(prompt="p", model="m", **kwargs)
+        body = route.calls.last.request.content.decode("latin-1")
+        assert f'name="{field}[11]"' in body
+
+    @respx.mock
+    def test_reference_count_refused_by_the_api_is_a_validation_error(self, client: DeapiClient) -> None:
+        message = "The ref images field must not have more than 9 items."
+        respx.post(f"{V2}/videos/animations").mock(return_value=httpx.Response(
+            422, json={"message": message, "errors": {"ref_images": [message]}}))
+        with pytest.raises(ValidationError) as info:
+            client.video.animate(prompt="p", model="m", ref_images=[b"i"] * 12)
+        assert info.value.errors == {"ref_images": [message]}
 
     @respx.mock
     def test_price_audio_count(self, client: DeapiClient) -> None:

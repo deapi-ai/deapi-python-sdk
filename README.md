@@ -27,7 +27,7 @@ Generate images, videos, audio, transcriptions, embeddings, and more — all thr
 - **Model-card defaults** — `width`, `height`, `steps`, `fps`, `seed`, ... are optional; the SDK fills them from the model card
 - **Type-safe** — full type hints, Pydantic v2 models, `py.typed` marker
 - **Webhook verification** — HMAC-SHA256 signature validation utility
-- **File flexibility** — accepts `Path` objects, bytes, or binary file objects (never a bare `str` path)
+- **File flexibility** — accepts `Path` objects, bytes, binary file objects or `(filename, content[, content_type])` tuples (never a bare `str` path)
 
 ## Installation
 
@@ -109,7 +109,8 @@ client = DeapiClient(
 | `app_key` (`client.realtime()`) | `DEAPI_WS_APP_KEY` | discovered from the API, else the production app key |
 | `timeout` | — | `30.0` |
 | `max_retries` | — | `3` |
-| `max_retry_after` | — | `60.0` (cap on a 429 `Retry-After` sleep, in seconds) |
+| `max_retry_after` | — | `60.0` (longest 429 `Retry-After` waited out, in seconds; a longer one is raised) |
+| `post_rate_limit_retries` | — | `max_retries` (retries of a POST / PATCH / DELETE refused with 429) |
 
 ```python
 client = DeapiClient()                # reads the environment
@@ -126,7 +127,49 @@ Parameters that depend on the model (`width`, `height`, `steps`, `frames`, `fps`
 `speed`, `format`, `sample_rate`, `inference_steps`, `guidance_scale`, ...) are optional. When you
 leave one unset, the SDK fills it from the model's `info.defaults` in `GET /models` (one catalogue
 request per client, then cached), and `seed` defaults to `-1` (random). Explicit values always win.
-Disable with `DeapiClient(fill_model_defaults=False)` or `DEAPI_FILL_MODEL_DEFAULTS=0`.
+An image edit (`images.transform()`) is the exception for `width` and `height`: left unset, the result
+keeps the size of the source image. Disable with `DeapiClient(fill_model_defaults=False)` or
+`DEAPI_FILL_MODEL_DEFAULTS=0`.
+
+### Serving many users
+
+A server that acts for many users builds a client per request with that user's key. Share one
+`httpx` connection pool and one `ModelCardCache` between them, so connections are reused and each
+account's model catalogue is fetched once (accounts can see different models, so the cache keeps one
+catalogue per key, stored only as an HMAC):
+
+```python
+import httpx
+from deapi_sdk import AsyncDeapiClient, ModelCardCache, RateLimitError
+
+POOL = httpx.AsyncClient(timeout=30.0)
+CARDS = ModelCardCache()
+
+async def handle(user_key: str) -> None:
+    async with AsyncDeapiClient(api_key=user_key, http_client=POOL, model_cache=CARDS) as client:
+        ...  # closing the client leaves the shared pool open
+```
+
+The key goes on each request, never on the shared pool. An empty `api_key` raises instead of
+falling back to `DEAPI_API_KEY`. To share one catalogue between an account's keys, pass
+`model_cache_key` (e.g. the account id), but only from an authenticated identity: clients with the
+same `model_cache_key` share the catalogue and its fetch-failure state.
+
+When the server's own caller gives up after a deadline, bound the rate-limit waits so a refused job
+is not quietly submitted after the caller has left (and then submitted again by its retry), and
+report the 429 instead:
+
+```python
+client = AsyncDeapiClient(
+    api_key=user_key, http_client=POOL, model_cache=CARDS,
+    max_retry_after=10.0,        # wait out at most 10 s per 429; a longer Retry-After raises at once
+    post_rate_limit_retries=1,   # send a refused POST again at most once
+)
+try:
+    ...
+except RateLimitError as e:
+    ...  # tell the caller to retry in e.retry_after seconds
+```
 
 ## Usage
 
@@ -285,9 +328,8 @@ for seg in result.segments or []:          # only with timestamps
 quote = client.transcription.transcribe_sync_price(duration_seconds=30)   # or source_file=...
 ```
 
-Synchronous transcription is in limited availability; accounts without access get a 404 or a 422
-on `model`. Both are raised as `SyncTranscriptionUnavailableError` (also a `NotFoundError` /
-`ValidationError`). Clip limits are enforced by the API: a clip that is too long or too large is a
+A 404 or a 422 on `model` means synchronous transcription is not available for the request; both
+are raised as `SyncTranscriptionUnavailableError` (also a `NotFoundError` / `ValidationError`). Clip limits are enforced by the API: a clip that is too long or too large is a
 `ValidationError` on `source_file`; its message states the limit and points to `create()`.
 
 ### Chat (LLMs)
@@ -447,9 +489,33 @@ client.keys.delete(created.id)
 page = client.models.list(limit=50, page=1, inference_types=["txt2img"], tags=["new"], sort="-created_at")
 everything = client.models.list_all()
 model = client.models.get("Flux1schnell")       # ModelInfo or None
+
+# The catalogue the SDK caches for model-card defaults: no request while it is fresh
+cached = client.models.cached_list()
+model = client.models.cached_get("Flux1schnell")
 ```
 
 `per_page` is a deprecated alias for `limit`.
+
+### Raw requests
+
+`client.request()` calls an endpoint the SDK has no typed method for yet, with the same auth,
+errors and retries as the typed methods, and returns the parsed JSON body as is:
+
+```python
+out = client.request("POST", "images/generations",
+                     json={"prompt": "a cat", "model": "Flux1schnell", "width": 768, "height": 768, "steps": 4, "seed": 1})
+job = client.jobs.get(out["data"]["request_id"])
+
+# Multipart: form fields in data=, files as (field, (filename, content, mime type)) pairs
+client.request("POST", "images/edits", data={"prompt": "...", "model": "..."},
+               files=[("images[]", ("a.png", png_bytes, "image/png"))])
+```
+
+`path` is relative to the API prefix (`/api/v2/`); a full URL, a `..` segment or a query string is
+refused, also percent-encoded (pass `params=`), so the API key is only ever sent to `base_url`.
+`method` is GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS. The body is sent as given:
+no model-card defaults are filled in.
 
 ## Async Usage
 
@@ -565,7 +631,8 @@ See [`examples/realtime_status.py`](https://github.com/deapi-ai/deapi-python-sdk
 ## Error Handling
 
 Every exception derives from `DeapiError` and carries `.code` (the API's machine-readable code, or
-`None`), `.status_code`, `.message` and `.body`.
+`None`), `.status_code`, `.message` and `.body`. `.detail` is the message followed by every field
+error the API listed (a 422 message names only the first one): show it to a person or an LLM.
 
 ```
 DeapiError
@@ -608,7 +675,7 @@ except IpNotAllowedError:
 except InsufficientPermissionsError:
     print("Use an ADMIN key for this endpoint")
 except ValidationError as e:
-    print(e.message, e.errors)
+    print(e.detail)   # "message [field: error; field: error]"; e.errors is the dict
 except RateLimitError as e:
     print(f"Rate limited, retry in {e.retry_after}s ({e.limit_type})")
 except JobTimeoutError as e:
@@ -620,8 +687,8 @@ except DeapiError as e:
 Existing `except AccountSuspendedError` and `except ValidationError` handlers keep working.
 
 `transcription.transcribe_sync()` and `transcribe_sync_price()` raise
-`SyncTranscriptionUnavailableError` when the account cannot use synchronous transcription (a 404,
-or a 422 on `model`). It is also a `NotFoundError` or a `ValidationError`, so those handlers still
+`SyncTranscriptionUnavailableError` when synchronous transcription is not available for the
+request (a 404, or a 422 on `model`). It is also a `NotFoundError` or a `ValidationError`, so those handlers still
 catch it.
 
 A request that names a retired model gets `ModelRetiredError` (HTTP 410) before any job is created:
@@ -633,12 +700,16 @@ A request that names a retired model gets `ModelRetiredError` (HTTP 410) before 
 - Job-creating `POST`s (and `PATCH` / `DELETE`) are retried **only** on 429 or when the connection
   was never established. They are never retried after a timeout or a 5xx, so one job is never paid
   for twice. After such an error, check whether the job exists before resubmitting.
+- A 429 is retried after its `Retry-After` (at least 1 s) when that is at most `max_retry_after`
+  (default 60 s). A longer one raises `RateLimitError` at once: retrying sooner would only be refused
+  again. `e.retry_after` is the server's value in seconds. `post_rate_limit_retries` limits how often
+  a POST / PATCH / DELETE is sent again after a 429 (default: `max_retries`).
 - Chat requests (`client.chat.completions.create()`) are never retried.
 
 ## Webhooks
 
-Every job method accepts `webhook_url` (must be `https`) and `webhook_secret` (32-255 characters,
-requires `webhook_url`), a per-job HMAC secret used to sign that job's deliveries:
+Every job method accepts `webhook_url` (must be `https`) and `webhook_secret` (requires `webhook_url`;
+the API sets its length rules), a per-job HMAC secret used to sign that job's deliveries:
 
 ```python
 import secrets
@@ -693,6 +764,23 @@ async def handle_webhook(request: Request):
   may still be an estimate.
 - A refund is booked before `job.failed` is sent, so its `refunded` reports it (`refunded=False` can also
   mean the job was never charged). `client.jobs.status(request_id)` remains the authoritative record.
+
+## Upgrading to 0.8.0
+
+0.8.0 changes one signature and some behaviour (see the
+[changelog](https://github.com/deapi-ai/deapi-python-sdk/blob/main/CHANGELOG.md) for the full list):
+
+| Before | Now |
+|--------|-----|
+| `api_key=""` fell back to `DEAPI_API_KEY` | `ValueError`; the environment is read only when `api_key` is omitted |
+| A 429 with `Retry-After` above `max_retry_after` slept `max_retry_after`, then retried | `RateLimitError` at once (`retry_after` holds the server's value) |
+| A webhook secret or URL of the wrong length raised `ValueError` locally | The API's 422 as `ValidationError` (a secret without a URL, or a non-https URL, is still `ValueError`) |
+| `include_ts=False` with `ts_level` / `diarize` was sent as given | `include_ts=True` is sent (the API turns timestamps on for these anyway) |
+| `WebResults.request_id: str`, `cost: float` | `str \| None`, `float \| None` |
+| `images.transform()` sent the card's `width` / `height` | Not sent: the result keeps the source image's size (pass them to resize) |
+| `video.generate_price(prompt=..., seed=..., negative_prompt=...)` | Not taken (the quote endpoint does not take them): `generate_price(model=..., width=..., ...)` |
+| `video.animate()` raised `ValueError` for many reference files | Every file is sent; the API's 422 (`ValidationError`) states its limit |
+| `JobResult.progress` was `0.0` when the response had none | `None` |
 
 ## Upgrading to 0.5.0
 
