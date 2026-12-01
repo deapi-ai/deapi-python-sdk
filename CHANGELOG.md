@@ -3,7 +3,7 @@
 All notable changes to this project are documented in this file.
 Versions follow [Semantic Versioning](https://semver.org/) (pre-1.0: minor versions may contain breaking changes).
 
-## [0.8.0] - 2026-11-30
+## [0.8.0] - 2026-12-01
 
 Integrations that act for many users (one client per request, over a shared connection pool) can now
 do everything through the public API: raw requests, a shared model catalogue cache, a bounded 429
