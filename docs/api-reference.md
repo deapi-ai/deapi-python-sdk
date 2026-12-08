@@ -422,7 +422,7 @@ job = client.video.describe(
 
 price = client.video.describe_price(
     *, model, video_url=None, video_file=None, duration_seconds=None,
-    platform=None,      # youtube | twitter | twitch | kick | tiktok; only with duration_seconds
+    platform=None,      # youtube | twitter | twitch | kick | tiktok | instagram; only with duration_seconds
     preset=None, include_metadata=None,
 ) -> PriceResult
 
