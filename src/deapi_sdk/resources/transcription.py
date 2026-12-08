@@ -280,7 +280,8 @@ class Transcription:
 
         Pass the same ``ts_level`` / ``diarize`` / ``lang`` / ``include_metadata`` you will pass
         to ``create()``: a quote that omits them comes in under the real charge.
-        ``platform`` (e.g. ``tiktok``) matters only when quoting from ``duration_seconds``.
+        ``platform`` (e.g. ``tiktok`` or ``instagram``) matters only when quoting from
+        ``duration_seconds``. TikTok and Instagram URLs cannot be quoted: quote them by duration.
         """
         kwargs = _build_price(
             source_url=source_url, source_file=source_file, model=model, include_ts=include_ts,

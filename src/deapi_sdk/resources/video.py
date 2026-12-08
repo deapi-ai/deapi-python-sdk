@@ -263,7 +263,7 @@ class Video:
 
         Produces a timestamped index of what happens on screen (events, scenes, metadata); it reads the
         picture, not the audio (use ``transcription.create`` for speech). Pass exactly one source: ``video_url``
-        (YouTube, Twitter/X, Twitch, Kick, TikTok) or ``video_file`` (file upload).
+        (YouTube, Twitter/X, Twitch, Kick, TikTok, Instagram) or ``video_file`` (file upload).
 
         ``preset`` is honoured only by models whose card has ``supports_presets`` (``available_presets``
         lists the choices: ``fast``, ``balanced``, ``detail``). ``include_metadata`` adds source metadata
@@ -300,9 +300,10 @@ class Video:
         """Calculate price for a video description.
 
         Pass exactly one source: ``video_url``, ``video_file`` or ``duration_seconds``. ``platform``
-        (``youtube``, ``twitter``, ``twitch``, ``kick``, ``tiktok``) is only accepted with
-        ``duration_seconds``; TikTok is priced on a fixed card by length (max 10 minutes) and a TikTok URL
-        cannot be quoted, so quote it by duration. Use the same ``preset`` / ``include_metadata`` as the job.
+        (``youtube``, ``twitter``, ``twitch``, ``kick``, ``tiktok``, ``instagram``) is only accepted with
+        ``duration_seconds``; TikTok and Instagram are priced on a fixed card by length (max 10 minutes)
+        and their URLs cannot be quoted, so quote them by duration. Use the same ``preset`` /
+        ``include_metadata`` as the job.
         """
         url = self._client._resolve_endpoint("vid_description_price")
         data, files = _build_describe_price_form(
@@ -636,7 +637,7 @@ class AsyncVideo:
 
         Produces a timestamped index of what happens on screen (events, scenes, metadata); it reads the
         picture, not the audio (use ``transcription.create`` for speech). Pass exactly one source: ``video_url``
-        (YouTube, Twitter/X, Twitch, Kick, TikTok) or ``video_file`` (file upload).
+        (YouTube, Twitter/X, Twitch, Kick, TikTok, Instagram) or ``video_file`` (file upload).
 
         ``preset`` is honoured only by models whose card has ``supports_presets`` (``available_presets``
         lists the choices: ``fast``, ``balanced``, ``detail``). ``include_metadata`` adds source metadata
@@ -673,9 +674,10 @@ class AsyncVideo:
         """Calculate price for a video description.
 
         Pass exactly one source: ``video_url``, ``video_file`` or ``duration_seconds``. ``platform``
-        (``youtube``, ``twitter``, ``twitch``, ``kick``, ``tiktok``) is only accepted with
-        ``duration_seconds``; TikTok is priced on a fixed card by length (max 10 minutes) and a TikTok URL
-        cannot be quoted, so quote it by duration. Use the same ``preset`` / ``include_metadata`` as the job.
+        (``youtube``, ``twitter``, ``twitch``, ``kick``, ``tiktok``, ``instagram``) is only accepted with
+        ``duration_seconds``; TikTok and Instagram are priced on a fixed card by length (max 10 minutes)
+        and their URLs cannot be quoted, so quote them by duration. Use the same ``preset`` /
+        ``include_metadata`` as the job.
         """
         url = self._client._resolve_endpoint("vid_description_price")
         data, files = _build_describe_price_form(
