@@ -638,6 +638,7 @@ class ChatModel(BaseModel):
     architecture: ChatModelArchitecture | None   # input_modalities, output_modalities
     top_provider: ChatModelTopProvider | None    # context_length, max_completion_tokens
     supported_parameters: list[str]
+    deprecation_date: str | None                 # YYYY-MM-DD when a retirement is scheduled; after it, ModelRetiredError
     pricing: ChatModelPricing
     max_completion_tokens: int | None            # property
     input_modalities: list[str]                  # property

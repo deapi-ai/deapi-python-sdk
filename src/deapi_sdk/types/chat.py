@@ -198,6 +198,7 @@ class ChatModel(_Model):
     architecture: ChatModelArchitecture | None = None
     top_provider: ChatModelTopProvider | None = None
     supported_parameters: list[str] = []
+    deprecation_date: str | None = None  # YYYY-MM-DD, set when a retirement is scheduled
     pricing: ChatModelPricing
 
     @property
