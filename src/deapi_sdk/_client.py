@@ -271,9 +271,10 @@ class BaseClient:
         if status == 404:
             raise NotFoundError(message, **kwargs)
 
-        if status == 410 and (code == "model_retired" or "retired_at" in body):
-            retired_at = body.get("retired_at")
-            replacement = body.get("replacement")
+        if status == 410 and (code == "model_retired" or "retired_at" in body or "retired_at" in source):
+            # The native API puts these at the top level, the OpenAI-compatible API inside "error".
+            retired_at = body.get("retired_at") or source.get("retired_at")
+            replacement = body.get("replacement") or source.get("replacement")
             raise ModelRetiredError(
                 message,
                 **kwargs,

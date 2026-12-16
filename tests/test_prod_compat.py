@@ -82,6 +82,22 @@ class TestModelRetired:
         assert info.value.code == "model_retired"
         assert route.call_count == 1
 
+    @respx.mock
+    @pytest.mark.parametrize("replacement", ["new-chat", None])
+    def test_410_from_the_openai_compatible_api_reads_retired_at_and_replacement(self, replacement: str | None) -> None:
+        # The gateway's real shape: retired_at and replacement sit inside "error".
+        url = "https://oai.test.deapi.ai/v1/chat/completions"
+        respx.post(url).mock(return_value=httpx.Response(410, json={"error": {
+            "message": "Model old-chat has been retired.", "type": "invalid_request_error",
+            "param": "model", "code": "model_retired", "retired_at": "2026-12-30", "replacement": replacement,
+        }}))
+        client = DeapiClient(api_key="k", oai_base_url="https://oai.test.deapi.ai/v1")
+        with client, pytest.raises(ModelRetiredError) as info:
+            client.chat.completions.create(model="old-chat", messages=[{"role": "user", "content": "x"}])
+        assert info.value.code == "model_retired"
+        assert info.value.retired_at == "2026-12-30"
+        assert info.value.replacement == replacement
+
 
 class TestJobPrice:
     @pytest.mark.parametrize(

@@ -3,6 +3,21 @@
 All notable changes to this project are documented in this file.
 Versions follow [Semantic Versioning](https://semver.org/) (pre-1.0: minor versions may contain breaking changes).
 
+## [0.8.1] - 2026-12-16
+
+Fixes `ModelRetiredError` for chat models.
+
+### Fixed
+
+- A retired chat model (HTTP 410 from the OpenAI-compatible API) now fills `retired_at` and
+  `replacement` on `ModelRetiredError`. The API nests them inside `error`; the SDK read them only
+  from the top level of the body, so they were empty for chat. The top level is still read first.
+
+### Added
+
+- `ChatModel.deprecation_date` (`YYYY-MM-DD`): set by `chat.models()` for a model with a scheduled
+  retirement.
+
 ## [0.8.0] - 2026-12-01
 
 Integrations that act for many users (one client per request, over a shared connection pool) can now

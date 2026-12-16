@@ -694,7 +694,7 @@ request (a 404, or a 422 on `model`). It is also a `NotFoundError` or a `Validat
 catch it.
 
 A request that names a retired model gets `ModelRetiredError` (HTTP 410) before any job is created:
-`message` is the API's notice, `replacement` the model to use instead (when there is one).
+`message` is the API's notice, `replacement` the model to use instead (when there is one), also for the OpenAI-compatible chat API.
 
 **Retries** (up to `max_retries`):
 
